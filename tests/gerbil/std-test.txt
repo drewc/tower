@@ -37,7 +37,6 @@ js fail ensemble/svc/sys/resolver-test  write-ahead logs in SQLite
 js fail log/rotate-test  processes, for gzip
 js fail misc/process-test  processes
 js fail number/prime-test  processes
-js fail string/path-test  wants a directory that only Gerbil's own runner has
 js fail sync/wg-test  processes
 # And what fails only here
 js fail crypto/cipher-test  C of OpenSSL
