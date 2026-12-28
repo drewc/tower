@@ -319,7 +319,7 @@ jobs:
         shard: [1, 2, 3]
     container:
       image: archlinux:latest
-      options: --privileged
+      options: --privileged --init
     env:
       ENGINE: node
     steps:
