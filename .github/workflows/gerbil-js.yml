@@ -1,0 +1,182 @@
+# Upstream Gerbil's JavaScript build and tests, next to Tower's WebAssembly ones, and their speed (tests/gerbil/js-bench/).
+# Upstream: its own configure, make, build.sh and test/std.mjs, from git.cons.io at the commit that gerbil-ci uses.
+# Ours: the results of the run 52393378639 (per-test artifacts, see RESULTS.md) and the benchmark of Tower in WebAssembly.
+name: gerbil-js
+
+on:
+  push:
+    branches: [gerbil-js-bench]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gerbil-js-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GERBIL_REV: 8961fd2bf                 # upstream's commit; its configure fetches Gambit at the tag it names
+  LANG: en_US.UTF-8
+
+jobs:
+  upstream:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    container:
+      image: archlinux:latest
+      options: --privileged
+    steps:
+      - name: Packages
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git python nodejs npm sqlite openssl zlib util-linux procps-ng inetutils iproute2 libxcrypt zstd
+          sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen
+          node --version; npm --version; gcc --version | head -1
+      - name: Clone Gerbil at the pinned commit (a clone, as configure needs the submodule's git)
+        run: |
+          git clone -q https://git.cons.io/mighty-gerbils/gerbil.git "$GITHUB_WORKSPACE/gerbil" && cd "$GITHUB_WORKSPACE/gerbil" && git checkout -q "$GERBIL_REV" && git log --oneline -1
+      - name: Configure (Gambit is fetched by configure, at its pinned tag; march x86-64-v2 so the build runs on any runner)
+        run: cd "$GITHUB_WORKSPACE/gerbil" && ./configure --enable-march=x86-64-v2 > "$RUNNER_TEMP/configure.log" 2>&1; s=$?; tail -n 15 "$RUNNER_TEMP/configure.log"; exit $s
+      - name: Check the Gambit that configure fetched
+        run: cd "$GITHUB_WORKSPACE/gerbil/src/gambit" && git rev-parse HEAD && git remote -v | head -1 && ls gsc/gsc && (grep -c 'js' lib/_gambit.js 2>/dev/null || true)
+      - name: Build Gerbil and Gambit natively (make)
+        run: cd "$GITHUB_WORKSPACE/gerbil" && GERBIL_BUILD_CORES=4 make > "$RUNNER_TEMP/make.log" 2>&1; s=$?; tail -n 30 "$RUNNER_TEMP/make.log"; exit $s
+      - name: Does the Gambit of this build have the JavaScript target
+        run: cd "$GITHUB_WORKSPACE/gerbil" && ./run.sh gsc -target js -h 2>&1 | head -3; ls build/lib/gerbil/js* 2>/dev/null | head -3; echo 'probe' > "$RUNNER_TEMP/p.scm" && ./run.sh gsc -target js -c -o "$RUNNER_TEMP/p.js" "$RUNNER_TEMP/p.scm" && echo JS-TARGET-OK
+      - name: Build the library for JavaScript, as src/gerbil/js/build.sh does (GERBIL_BUILD_CORES=2, memory limit)
+        run: |
+          cd "$GITHUB_WORKSPACE/gerbil"
+          GERBIL_BUILD_CORES=2 ./run.sh src/gerbil/js/build.sh "$PWD/build-js" > "$RUNNER_TEMP/build-js.log" 2>&1; s=$?
+          tail -n 40 "$RUNNER_TEMP/build-js.log"; exit $s
+      - name: Packages of the JavaScript side (pnpm, as the README gives)
+        run: |
+          npm install -g pnpm@12.4.1 >/dev/null 2>&1 || npm install -g pnpm
+          pnpm --version
+          cd "$GITHUB_WORKSPACE/gerbil/src/gerbil/js" && pnpm install > "$RUNNER_TEMP/pnpm.log" 2>&1 && BUILD_DIR="$GITHUB_WORKSPACE/gerbil/build-js" pnpm build >> "$RUNNER_TEMP/pnpm.log" 2>&1; s=$?; tail -n 30 "$RUNNER_TEMP/pnpm.log"; exit $s
+      - name: Pack what the test and bench jobs need (no .git, no native objects of the sources)
+        run: |
+          cd "$GITHUB_WORKSPACE" && tar --exclude=gerbil/.git --exclude=gerbil/src/gambit/.git -C "$GITHUB_WORKSPACE" -cf - gerbil | zstd -T0 -3 -q -o "$RUNNER_TEMP/upstream.tar.zst" && ls -l "$RUNNER_TEMP/upstream.tar.zst"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: upstream
+          path: ${{ runner.temp }}/upstream.tar.zst
+          retention-days: 3
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: log-upstream
+          path: |
+            ${{ runner.temp }}/configure.log
+            ${{ runner.temp }}/make.log
+            ${{ runner.temp }}/build-js.log
+            ${{ runner.temp }}/pnpm.log
+          if-no-files-found: ignore
+          retention-days: 3
+
+  upstream-core:
+    needs: upstream
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    container:
+      image: archlinux:latest
+      options: --privileged
+    steps:
+      - name: Packages
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git python nodejs npm sqlite openssl zlib util-linux procps-ng inetutils iproute2 libxcrypt zstd
+          sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: upstream
+          path: ${{ runner.temp }}/in
+      - name: Unpack
+        run: zstd -dc "$RUNNER_TEMP/in/upstream.tar.zst" | tar -C "$GITHUB_WORKSPACE" -xf -
+      - name: Core smoke tests (runtime, expander, compiler)
+        run: sh tests/gerbil/js-bench/upstream-core-tests.sh "$GITHUB_WORKSPACE/gerbil" "$RUNNER_TEMP/out-core"; cat "$RUNNER_TEMP/out-core/core.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: upstream-core
+          path: ${{ runner.temp }}/out-core
+          if-no-files-found: ignore
+          retention-days: 3
+
+  upstream-tests:
+    needs: upstream
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    container:
+      image: archlinux:latest
+      options: --privileged
+    steps:
+      - name: Packages
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git python nodejs npm sqlite openssl zlib util-linux procps-ng inetutils iproute2 libxcrypt zstd
+          sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: upstream
+          path: ${{ runner.temp }}/in
+      - name: Unpack
+        run: zstd -dc "$RUNNER_TEMP/in/upstream.tar.zst" | tar -C "$GITHUB_WORKSPACE" -xf -
+      - name: Upstream's std tests, shard ${{ matrix.shard }} of 6
+        run: sh tests/gerbil/js-bench/upstream-tests.sh "$GITHUB_WORKSPACE/gerbil" ${{ matrix.shard }} 6 "$RUNNER_TEMP/out-std"; tail -n 3 "$RUNNER_TEMP/out-std/std-${{ matrix.shard }}.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: upstream-std-${{ matrix.shard }}
+          path: ${{ runner.temp }}/out-std
+          if-no-files-found: ignore
+          retention-days: 3
+
+  bench:
+    needs: upstream
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    container:
+      image: archlinux:latest
+      options: --privileged
+    steps:
+      - name: Packages
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git python nodejs npm sqlite openssl zlib util-linux procps-ng inetutils iproute2 libxcrypt zstd
+          sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: upstream
+          path: ${{ runner.temp }}/in
+      - name: Unpack upstream
+        run: zstd -dc "$RUNNER_TEMP/in/upstream.tar.zst" | tar -C "$GITHUB_WORKSPACE" -xf -
+      - name: Gerbil's sources for Tower, only what its make reads (as the tower job does)
+        run: |
+          git clone -q --filter=blob:none --no-checkout https://git.cons.io/mighty-gerbils/gerbil.git gerbil-src
+          cd gerbil-src && git sparse-checkout set src/bootstrap src/gerbil src/build src/std src/tools && git checkout -q "$GERBIL_REV"
+      - name: Tower (make)
+        run: GERBIL_BUILD_CORES=4 make > "$RUNNER_TEMP/tower-make.log" 2>&1; s=$?; tail -n 5 "$RUNNER_TEMP/tower-make.log"; exit $s
+      - name: Upstream's benchmark, compiled for JavaScript
+        run: sh tests/gerbil/js-bench/upstream-build-bench.sh "$GITHUB_WORKSPACE/gerbil" "$RUNNER_TEMP/bench-up" 2>&1 | tail -n 20
+      - name: Tower's benchmark, in WebAssembly
+        run: sh tests/gerbil/js-bench/ours-build-bench.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/bench-ours" 2>&1 | tail -n 20
+      - name: Sizes and start-up
+        run: |
+          node --version; ls -l "$RUNNER_TEMP/bench-up/bench.js" "$RUNNER_TEMP/bench-ours/program.wasm" "$GITHUB_WORKSPACE/runtime/wasm/tower.js" "$GITHUB_WORKSPACE/gerbil/build-js/" 2>/dev/null
+          du -sb "$GITHUB_WORKSPACE/gerbil/build-js" "$GITHUB_WORKSPACE/gerbil/build-js/lib/std" 2>/dev/null || true
+      - name: Benchmarks, one side after the other, 5 repetitions
+        run: python3 -I tests/gerbil/js-bench/bench.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/bench-up/bench.js" "$RUNNER_TEMP/bench-ours/program.wasm" "$RUNNER_TEMP/bench.json" > "$RUNNER_TEMP/bench.log" 2>&1; s=$?; tail -n 5 "$RUNNER_TEMP/bench.log"; exit $s
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench
+          path: |
+            ${{ runner.temp }}/bench.json
+            ${{ runner.temp }}/bench.log
+          if-no-files-found: ignore
+          retention-days: 3
