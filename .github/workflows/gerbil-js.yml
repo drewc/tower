@@ -38,7 +38,7 @@ jobs:
       - name: Configure (Gambit is fetched by configure, at its pinned tag; march x86-64-v2 so the build runs on any runner)
         run: cd "$GITHUB_WORKSPACE/gerbil" && ./configure --enable-march=x86-64-v2 > "$RUNNER_TEMP/configure.log" 2>&1; s=$?; tail -n 15 "$RUNNER_TEMP/configure.log"; exit $s
       - name: Check the Gambit that configure fetched
-        run: cd "$GITHUB_WORKSPACE/gerbil/src/gambit" && git rev-parse HEAD && git remote -v | head -1 && ls gsc/gsc && (grep -c 'js' lib/_gambit.js 2>/dev/null || true)
+        run: cd "$GITHUB_WORKSPACE/gerbil/src/gambit" && git rev-parse HEAD && git remote -v | head -1
       - name: Build Gerbil and Gambit natively (make)
         run: cd "$GITHUB_WORKSPACE/gerbil" && GERBIL_BUILD_CORES=4 make > "$RUNNER_TEMP/make.log" 2>&1; s=$?; tail -n 30 "$RUNNER_TEMP/make.log"; exit $s
       - name: Does the Gambit of this build have the JavaScript target
