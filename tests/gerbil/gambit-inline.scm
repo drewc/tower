@@ -70,11 +70,14 @@
    (define-host (text-double-result (f int)) double (js "return globalThis.tower$text.double(f);"))
    (define-host (text-string-result (f int)) string (js "return globalThis.tower$text.text(f);"))
    (define-host (text-result (f int)) int (js "return globalThis.tower$text.result(f);"))
+   (define-host (javascript-text (number int) (f int)) void (js "tower$texts[number](f);"))
+   (define-host (javascript-text* (number int) (f int)) void calls-back (js "tower$texts[number](f);"))
 
    (define (simple? x) (or (and (fixnum? x) (<= -2147483648 x 2147483647)) (flonum? x) (boolean? x) (string? x) (bytevector? x) (js-foreign? x)))
    (define (all-simple? l) (or (null? l) (and (simple? (car l)) (all-simple? (cdr l)))))
-   ;; call-back: the same body with the flag calls-back, for when JavaScript may call us during it
-   (define (js-run-text call call-back . arguments)
+   ;; number: of the text's function in prog.js (js-function, docs/HOST-JS.md), which javascript-text runs, or javascript-text*, with the flag
+   ;; calls-back, for when JavaScript may call us during it
+   (define (js-run-text number . arguments)
      (let ((stored (if (all-simple? arguments) '() (map (lambda (x) (and (not (simple? x)) (js-send (vector #t 0 x)))) arguments)))
            (f (text-open))
            (bytes? #f))
@@ -87,14 +90,14 @@
                  ((string? x) (text-string f x))
                  ((js-foreign? x) (text-object f x))
                  (else (set! bytes? #t) (text-int f 0)))))   ; bytes, below: their place is taken
-       (run-frame (if (and js-sync-used (not bytes?)) call-back call) f (if bytes? arguments '()))))
+       (run-frame (if (and js-sync-used (not bytes?)) javascript-text* javascript-text) number f (if bytes? arguments '()))))
    (define (keep-bytevectors l) (cond ((null? l) '()) ((bytevector? (car l)) (cons (car l) (keep-bytevectors (cdr l)))) (else (keep-bytevectors (cdr l)))))
    ;; Addresses of bytes last, and then nothing may be allocated, by any thread, until the text has run: the collector moves objects
-   (define (run-frame call f arguments)
+   (define (run-frame call number f arguments)
      (declare (not interrupts-enabled))
      (do ((l arguments (cdr l)) (i 0 (+ i 1))) ((null? l))
        (if (bytevector? (car l)) (text-bytes f i (%bytes-address (car l)) (bytevector-length (car l)))))
-     (call f)
+     (call number f)
      (let ((kind (text-kind f)))
        (cond ((= kind 1) (text-int-result f))
              ((= kind 2) (text-double-result f))
@@ -106,7 +109,7 @@
              ((= kind 8)                                                ; a function of (js ...) gave a promise: we wait
               (js-send (vector #t 2 (text-result f)) (keep-bytevectors arguments)))
              (else (js-send (vector #t 1 (text-result f))))))))
-  (else (define (js-run-text call call-back . arguments) (error "there is no JavaScript here"))))
+  (else (define (js-run-text number . arguments) (error "there is no JavaScript here"))))
 
 ;; std/js: js-sync. Its bridge is made of Gambit's insides: we have our own, and recognize the two texts.
 (define |%js:sync-marker| (list 'js-sync))

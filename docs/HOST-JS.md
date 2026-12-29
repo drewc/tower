@@ -109,6 +109,16 @@ Without `sync` nothing changes. The two are different functions, also for one pr
 
 **Errors.** An exception is an error in Scheme at the place of the call, with the procedure's name and the message: `boom: bang`. `(js-error-object e)`, of `(tower host)`, is what was thrown, a `js` object. A result of the wrong type is an error, too.
 
+**Many texts of one shape.** `(define-host-constant n (js-function (x ...)) (js "..."))` writes the body as a function of these names into
+a table `tower$texts` of `prog.js`, and `n` is its number there. One `define-host` then runs them all, and each text costs nothing in
+`prog.wasm`. The same text is one function.
+
+```scheme
+(define-host-constant greet (js-function (name)) (js "console.log('hello ' + name)"))
+(define-host (run1 (n int) (name string)) void (js "tower$texts[n](name);"))
+(run1 greet "you")
+```
+
 **Two files.** The compiler writes the bodies as ordinary functions into `prog.js`, next to `prog.wasm`; no `new Function`, which many pages forbid (Content-Security-Policy). `prog.wasm` imports them with the types of their parameters, from a module
 whose name holds a hash of `prog.js`, so two files that do not belong together are refused at once. A program without `js` bodies writes no `.js`, imports nothing new, and still runs where there is no JavaScript. In node, deno and gjs the loader
 finds `prog.js` next to `prog.wasm`. A page imports it and passes it:

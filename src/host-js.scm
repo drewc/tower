@@ -183,6 +183,23 @@
     n))
 (define (js-wait-op n) (js-op (string-append (number->string n) "w")))
 
+;; (define-host-constant name (js-function (parameter ...)) (js "...")): a function of prog.js, in the table tower$texts, where a body finds it by
+;; its number, which is the value of name. So many texts of one shape need one define-host between them, which takes the number, and nothing of
+;; their own in prog.wasm. The same text is one function.
+(define js-texts '())                   ; in reverse order: the functions, as JavaScript
+(define js-text-numbers (make-table))
+(define (js-add-text! params body)
+  (let* ((text (host-code-text body))
+         (list (string-append "(" (string-join (map js-parameter params) ", ") ")"))
+         (function (case (js-text-kind text)
+                     ((expression) (string-append list " => (\n" text "\n)"))
+                     (else (string-append "function " list " {\n" text "\n}")))))
+    (or (table-ref js-text-numbers function #f)
+        (let ((n (table-count js-text-numbers)))
+          (table-set! js-text-numbers function n)
+          (set! js-texts (cons function js-texts))
+          n))))
+
 ;; The number of the signature of a parameter (function (T ...) R), with its operations
 (define (js-signature-number types)
   (cond ((find (lambda (s) (equal? (cdr s) types)) js-signatures) => car)
@@ -649,6 +666,8 @@
 (define (js-code)
   (let ((l (reverse js-functions)) (types (reverse js-types)))
     (string-append (string-append* (map js-type-text types)) (string-append* (map js-body l))
+                   (if (null? js-texts) ""
+                       (string-append "const tower$texts = [\n" (string-append* (map (lambda (t) (string-append t ",\n")) (reverse js-texts))) "];\n"))
                    "\nexport default rt => {\n"
                    (string-append* (map (lambda (t) (let ((n (number->string (js-type-number t))))
                                                       (if (equal? (js-type-release t) "") "" (string-append "    rt.release(" n ", tower$release" n ");\n"))))

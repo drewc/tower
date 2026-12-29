@@ -226,9 +226,8 @@
           (if (eq? (car made) 'call)
               (with-syntax ((runner (datum->syntax k 'js-run-text)) (arguments (datum->syntax k 'arguments)))
                 #'(let ()
-                    (define-host (javascript-text (f int)) void (js body))
-                    (define-host (javascript-text* (f int)) void calls-back (js body))
-                    (lambda arguments (apply runner javascript-text javascript-text* arguments))))
+                    (define-host-constant number (js-function (f)) (js body))
+                    (lambda arguments (apply runner number arguments))))
               (with-syntax ((procedure (datum->syntax k 'js-procedure)))
                 #'(let () (define-host (javascript-function) js (js body)) (procedure (javascript-function))))))))
     (define-for-syntax expand-text
@@ -259,9 +258,8 @@
                            ;; (compilation-target (_)) asks whether this is expanded for `eval', where a define-host only fails.
                            #'(cond-expand
                                ((compilation-target (_)) (slow code argument ...))
-                               (,(compilation-target? js) (let () (define-host (javascript-text (f int)) void (js body))
-                                                                   (define-host (javascript-text* (f int)) void calls-back (js body))
-                                                                   (runner javascript-text javascript-text* argument ...)))
+                               (,(compilation-target? js) (let () (define-host-constant number (js-function (f)) (js body))
+                                                                   (runner number argument ...)))
                                (else (slow code argument ...)))))
                    (else (with-syntax ((slow (datum->syntax #'k run))) #'(slow code argument ...))))))
           (k (identifier? #'k) (datum->syntax #'k run)))))
