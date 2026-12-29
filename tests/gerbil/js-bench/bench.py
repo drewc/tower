@@ -3,7 +3,7 @@
 Runs each benchmark of bench.scm on both sides, one side after the other, in node, on this machine:
   upstream: node <upstream-bench.js> <name> <n>      ours: node <tower-root>/runtime/wasm/tower.js <program.wasm> <name> <n>
 Per operation: the wall time of a run with 2n repetitions minus one with n, over n, the minimum of 5 such pairs.
-Start-up is therefore left out. n is doubled until a run of n takes 0.2 s more than start-up (at most 1e6).
+Start-up is therefore left out. n is multiplied by 4 until a run of n takes 0.2 s more than start-up (at most 1e9).
 The printed result of each name must be the same on both sides (checked at n = 3)."""
 import json, os, re, subprocess, sys, time, statistics
 
@@ -52,7 +52,7 @@ for name in names:
             if err or dt is None:
                 n = None
                 break
-            if dt - res["startup"][side] >= 0.2 or n >= 1_000_000:
+            if dt - res["startup"][side] >= 0.2 or n >= 1_000_000_000:
                 break
             n *= 4
         if n is None:
@@ -66,7 +66,7 @@ for name in names:
             if t1 is None or t2 is None:
                 break
             per.append((t2 - t1) / n)
-        entry[side + "_ns"] = min(per) * 1e9 if per else None
+        entry[side + "_ns"] = min(per) * 1e9 if per and min(per) > 0 else None
         entry[side + "_n"] = n
     res["bench"][name] = entry
     print(name, entry.get("upstream_ns"), entry.get("ours_ns"), entry["same_result"], flush=True)
