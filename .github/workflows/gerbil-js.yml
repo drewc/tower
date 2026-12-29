@@ -20,9 +20,9 @@ env:
   LANG: en_US.UTF-8
 
 jobs:
-  upstream:
+  native:
     runs-on: ubuntu-latest
-    timeout-minutes: 330
+    timeout-minutes: 300
     container:
       image: archlinux:latest
       options: --privileged
@@ -34,28 +34,62 @@ jobs:
           node --version; npm --version; gcc --version | head -1
       - name: Clone Gerbil at the pinned commit (a clone, as configure needs the submodule's git)
         run: |
-          git clone -q https://git.cons.io/mighty-gerbils/gerbil.git "$GITHUB_WORKSPACE/gerbil" && cd "$GITHUB_WORKSPACE/gerbil" && git checkout -q "$GERBIL_REV" && git log --oneline -1
+          mkdir -p logs
+          git clone -q https://git.cons.io/mighty-gerbils/gerbil.git gerbil && cd gerbil && git checkout -q "$GERBIL_REV" && git log --oneline -1
       - name: Configure (Gambit is fetched by configure, at its pinned tag; march x86-64-v2 so the build runs on any runner)
-        run: cd "$GITHUB_WORKSPACE/gerbil" && ./configure --enable-march=x86-64-v2 > "$RUNNER_TEMP/configure.log" 2>&1; s=$?; tail -n 15 "$RUNNER_TEMP/configure.log"; exit $s
+        run: cd gerbil && ./configure --enable-march=x86-64-v2 > "$GITHUB_WORKSPACE/logs/configure.log" 2>&1; s=$?; tail -n 5 "$GITHUB_WORKSPACE/logs/configure.log"; exit $s
       - name: Check the Gambit that configure fetched
-        run: cd "$GITHUB_WORKSPACE/gerbil/src/gambit" && git rev-parse HEAD && git remote -v | head -1
+        run: cd gerbil/src/gambit && git rev-parse HEAD && git remote -v | head -1
       - name: Build Gerbil and Gambit natively (make)
-        run: cd "$GITHUB_WORKSPACE/gerbil" && GERBIL_BUILD_CORES=4 make > "$RUNNER_TEMP/make.log" 2>&1; s=$?; tail -n 30 "$RUNNER_TEMP/make.log"; exit $s
+        run: cd gerbil && GERBIL_BUILD_CORES=4 make > "$GITHUB_WORKSPACE/logs/make.log" 2>&1; s=$?; tail -n 5 "$GITHUB_WORKSPACE/logs/make.log"; exit $s
       - name: Does the Gambit of this build have the JavaScript target
-        run: cd "$GITHUB_WORKSPACE/gerbil" && ./run.sh gsc -target js -h 2>&1 | head -3; ls build/lib/gerbil/js* 2>/dev/null | head -3; echo 'probe' > "$RUNNER_TEMP/p.scm" && ./run.sh gsc -target js -c -o "$RUNNER_TEMP/p.js" "$RUNNER_TEMP/p.scm" && echo JS-TARGET-OK
-      - name: Build the library for JavaScript, as src/gerbil/js/build.sh does (GERBIL_BUILD_CORES=2, memory limit)
+        run: cd gerbil && echo '(display 1)' > "$RUNNER_TEMP/p.scm" && ./run.sh gsc -target js -c -o "$RUNNER_TEMP/p.js" "$RUNNER_TEMP/p.scm" && echo JS-TARGET-OK
+      - name: Pack the native build (no .git)
+        run: tar --exclude=gerbil/.git --exclude=gerbil/src/gambit/.git -C "$GITHUB_WORKSPACE" -cf - gerbil | zstd -T0 -3 -q -o "$RUNNER_TEMP/native.tar.zst" && ls -l "$RUNNER_TEMP/native.tar.zst"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native
+          path: ${{ runner.temp }}/native.tar.zst
+          retention-days: 3
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: log-native
+          path: logs
+          if-no-files-found: ignore
+          retention-days: 3
+
+  upstream:
+    needs: native
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    container:
+      image: archlinux:latest
+      options: --privileged
+    steps:
+      - name: Packages
         run: |
-          cd "$GITHUB_WORKSPACE/gerbil"
-          GERBIL_BUILD_CORES=2 ./run.sh src/gerbil/js/build.sh "$PWD/build-js" > "$RUNNER_TEMP/build-js.log" 2>&1; s=$?
-          tail -n 40 "$RUNNER_TEMP/build-js.log"; exit $s
+          pacman -Syu --noconfirm --needed base-devel git python nodejs npm sqlite openssl zlib util-linux procps-ng inetutils iproute2 libxcrypt zstd
+          sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen
+      - uses: actions/download-artifact@v4
+        with:
+          name: native
+          path: ${{ runner.temp }}/in
+      - name: Unpack the native build
+        run: zstd -dc "$RUNNER_TEMP/in/native.tar.zst" | tar -C "$GITHUB_WORKSPACE" -xf -
+      - name: Build the library for JavaScript, as src/gerbil/js/build.sh does, traced (GERBIL_BUILD_CORES=2)
+        run: |
+          mkdir -p logs
+          cd gerbil && GERBIL_BUILD_CORES=2 ./run.sh sh -x src/gerbil/js/build.sh "$PWD/build-js" > "$GITHUB_WORKSPACE/logs/build-js.log" 2>&1; s=$?
+          tail -n 40 "$GITHUB_WORKSPACE/logs/build-js.log"; exit $s
       - name: Packages of the JavaScript side (pnpm, as the README gives)
         run: |
           npm install -g pnpm@12.4.1 >/dev/null 2>&1 || npm install -g pnpm
           pnpm --version
-          cd "$GITHUB_WORKSPACE/gerbil/src/gerbil/js" && pnpm install > "$RUNNER_TEMP/pnpm.log" 2>&1 && BUILD_DIR="$GITHUB_WORKSPACE/gerbil/build-js" pnpm build >> "$RUNNER_TEMP/pnpm.log" 2>&1; s=$?; tail -n 30 "$RUNNER_TEMP/pnpm.log"; exit $s
-      - name: Pack what the test and bench jobs need (no .git, no native objects of the sources)
-        run: |
-          cd "$GITHUB_WORKSPACE" && tar --exclude=gerbil/.git --exclude=gerbil/src/gambit/.git -C "$GITHUB_WORKSPACE" -cf - gerbil | zstd -T0 -3 -q -o "$RUNNER_TEMP/upstream.tar.zst" && ls -l "$RUNNER_TEMP/upstream.tar.zst"
+          cd gerbil/src/gerbil/js && pnpm install > "$GITHUB_WORKSPACE/logs/pnpm.log" 2>&1 && BUILD_DIR="$GITHUB_WORKSPACE/gerbil/build-js" pnpm build >> "$GITHUB_WORKSPACE/logs/pnpm.log" 2>&1; s=$?; tail -n 30 "$GITHUB_WORKSPACE/logs/pnpm.log"; exit $s
+      - name: Pack the whole tree for the test and bench jobs (no .git)
+        run: tar --exclude=gerbil/.git --exclude=gerbil/src/gambit/.git -C "$GITHUB_WORKSPACE" -cf - gerbil | zstd -T0 -3 -q -o "$RUNNER_TEMP/upstream.tar.zst" && ls -l "$RUNNER_TEMP/upstream.tar.zst"
       - uses: actions/upload-artifact@v4
         with:
           name: upstream
@@ -66,11 +100,7 @@ jobs:
         if: always()
         with:
           name: log-upstream
-          path: |
-            ${{ runner.temp }}/configure.log
-            ${{ runner.temp }}/make.log
-            ${{ runner.temp }}/build-js.log
-            ${{ runner.temp }}/pnpm.log
+          path: logs
           if-no-files-found: ignore
           retention-days: 3
 
