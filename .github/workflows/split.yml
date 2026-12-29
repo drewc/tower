@@ -1,0 +1,23 @@
+name: split
+on:
+  push:
+    branches: [gambit-split]
+permissions:
+  contents: read
+  actions: read
+env:
+  LANG: en_US.UTF-8
+jobs:
+  split:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    container: { image: "archlinux:latest", options: "--privileged --init" }
+    steps:
+      - name: Packages
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git python openssl zlib sqlite zstd time
+          sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: "gerbil-*", merge-multiple: true, path: in, run-id: 52461994790, github-token: "${{ github.token }}" }
+      - run: for f in in/*.zst; do zstd -dc $f | tar -xf - || exit 1; done; rm -r in; grep -m1 "model name" /proc/cpuinfo; bash split.sh res 5 plain=gerbil-plain gen=gerbil-gen; cat res/commands
