@@ -1,0 +1,52 @@
+# CI only, not for the pull request: the checks of this branch on runners.
+name: try
+
+on:
+  push:
+    branches: ["gambit-try-*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: try-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  LANG: en_US.UTF-8
+  ENGINE: node
+
+jobs:
+  try:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    container:
+      image: archlinux:latest
+      options: --privileged --init
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: check
+            run: make -k -j4 check
+          - part: wasm
+            run: if grep -q '^check-wasm' Makefile; then make check-wasm; else echo no check-wasm here; fi
+    steps:
+      - name: Packages
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git python nodejs npm sqlite openssl zlib util-linux procps-ng inetutils iproute2 libxcrypt zstd gdb
+          sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen
+      - uses: actions/checkout@v4
+      - name: Make
+        run: make -j4
+      - name: Check
+        run: |
+          status=0; { ${{ matrix.run }}; } > "$RUNNER_TEMP/log" 2>&1 || status=$?
+          grep -nE "FAIL|\*\*\*|rror:" "$RUNNER_TEMP/log" | head -n 60 || true; tail -n 40 "$RUNNER_TEMP/log"; exit $status
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: log-${{ matrix.part }}
+          path: ${{ runner.temp }}/log
+          retention-days: 3
