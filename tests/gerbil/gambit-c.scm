@@ -113,7 +113,8 @@ static void ___no_release(void *p) { (void)p; }   /* foreign-release! is allowed
       (if (pair? l)
           (let ((line (car l)))
             (if (and (> (string-length line) 6) (string=? (substring line 0 6) "static") (not (word-char? (string-ref line 6))))
-                (let* ((name (static-function rest)) (there (and name (assoc name ffi-functions))))
+                (let* ((name (and (not (contains? text "#ifndef ___GERBIL_FFI")) (static-function rest)))    ; with this guard they are the same everywhere
+                       (there (and name (assoc name ffi-functions))))
                   (cond ((not name))
                         ((not there) (set! ffi-functions (cons (cons name ffi-module) ffi-functions)))
                         ((not (= (cdr there) ffi-module))
