@@ -1,4 +1,5 @@
-# How long the bootstrap of Gerbil takes with Tower and with Gambit, on the same runner, one after the other: git push fork HEAD:gambit-time
+# How long the bootstrap of Gerbil takes with Tower, with Gambit, and with Gambit's generational collector, on the same runner, one after the other:
+# git push fork HEAD:gambit-time
 name: time
 
 on:
@@ -16,13 +17,49 @@ concurrency:
 env:
   LANG: en_US.UTF-8
   ENGINE: node
-  NATIVE_RUN: 52419224698               # the run of gerbil-js.yml that built Gerbil 8961fd2bf with its Gambit, for x86-64-v2
+  GERBIL_REV: 8961fd2bf
+  GAMBIT_REV: 425e3488f15f9231f341458abadd6bb83ce6257e        # what Gerbil's branch generational-gc uses; without the option its collector is the old one
 
 jobs:
-  time:
-    name: time ${{ matrix.k }}
+  gambit:
+    name: gambit ${{ matrix.gc }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    container:
+      image: archlinux:latest
+      options: --privileged --init
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { gc: plain, option: "" }
+          - { gc: gen, option: "--enable-generational-gc" }
+    steps:
+      - name: Packages
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git openssl zlib sqlite zstd
+          sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen
+      - name: Gerbil's sources and its Gambit
+        run: |
+          d=gerbil-${{ matrix.gc }}
+          git clone -q https://git.cons.io/mighty-gerbils/gerbil.git $d && cd $d && git checkout -q "$GERBIL_REV"
+          ./configure --enable-march=x86-64-v2 --with-gambit="$GAMBIT_REV" ${{ matrix.option }} > ../log 2>&1 || { tail -n 40 ../log; exit 1; }
+          [ "$(git -C src/gambit rev-parse HEAD)" = "$GAMBIT_REV" ]
+          GERBIL_BUILD_CORES=4 make boot > ../log 2>&1 || { tail -n 40 ../log; exit 1; }
+          grep -n GENERATIONAL_GC build/include/gambit.h | head -n 5; build/bin/gsc -v; build/bin/gambuild-C FLAGS_OBJ
+          cd .. && tar --exclude=.git -cf - $d | zstd -T0 -3 -q -o $d.tar.zst && ls -l $d.tar.zst
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gerbil-${{ matrix.gc }}
+          path: gerbil-${{ matrix.gc }}.tar.zst
+          retention-days: 7
+          compression-level: 0
+
+  time:
+    name: time ${{ matrix.k }}
+    needs: gambit
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
     container:
       image: archlinux:latest
       options: --privileged --init
@@ -38,23 +75,21 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: native
-          run-id: ${{ env.NATIVE_RUN }}
-          github-token: ${{ github.token }}
+          pattern: gerbil-*
+          merge-multiple: true
           path: in
-      - name: Gerbil with its Gambit, and Tower
-        run: zstd -dc in/native.tar.zst | tar -xf - && rm -r in && make -j4
+      - name: The Gambits, and Tower
+        run: for f in in/*.zst; do zstd -dc $f | tar -xf - || exit 1; done; rm -r in; make -j4
       - name: Bootstraps
         run: |
-          mkdir res; lscpu | grep -E "Model name|^CPU\(s\)" | tee res/machine; gcc --version | head -1 | tee -a res/machine; node --version | tee -a res/machine
-          gerbil/build/bin/gambuild-C FLAGS_OBJ | tee -a res/machine
-          export GERBIL=$PWD/gerbil; here=$PWD/tests/gerbil; w=$PWD
-          gambit() { TIMES=$w/res/gambit $here/bootstrap-gambit.sh $w/out-gambit; }
-          tower0() { OPT=-O0 STEPS="gerbil wasm" TIMES=$w/res/tower-O0 sh $here/bootstrap.sh $w/out-O0; }
-          tower2() { OPT=-O2 STEPS=gerbil TIMES=$w/res/tower-O2 sh $here/bootstrap.sh $w/out-O2; }
-          case ${{ matrix.k }} in 1) order="gambit tower0 tower2";; 2) order="tower2 gambit tower0";; 3) order="tower0 tower2 gambit";; esac
-          for x in $order; do echo "== $x"; $x; done
-          python3 -I $here/same.py -common out-gambit/output1/lib out-O0/output1/lib | tail -n 5
+          mkdir res; lscpu | grep -E "Model name|^CPU\(s\)" | tee res/machine; gcc --version | head -1 | tee -a res/machine
+          here=$PWD/tests/gerbil; w=$PWD
+          gambit() { GERBIL=$w/gerbil-$1 TIMES=$w/res/gambit-$1 sh $here/bootstrap-gambit.sh $w/out-$1; }
+          tower() { GERBIL=$w/gerbil-plain OPT=-O$1 STEPS=gerbil TIMES=$w/res/tower-O$1 sh $here/bootstrap.sh $w/out-O$1; }
+          case ${{ matrix.k }} in 1) order="plain gen 0 2";; 2) order="2 gen plain 0";; 3) order="0 2 gen plain";; esac
+          for x in $order; do echo "== $x"; case $x in [02]) tower $x;; *) gambit $x;; esac; done
+          diff -r out-plain/output1/lib out-gen/output1/lib && echo "Gambit: the same files with both collectors"
+          python3 -I $here/same.py -common out-plain/output1/lib out-O0/output1/lib | tail -n 5
           diff -r out-O0/output1/lib out-O2/output1/lib && echo "Tower: the same files with -O0 and -O2"
           tail -n +1 res/*
       - uses: actions/upload-artifact@v4

@@ -1,6 +1,6 @@
 #!/bin/sh
 # The bootstrap of bootstrap.sh with Gambit, to compare the time: GERBIL=directory TIMES=file bootstrap-gambit.sh output
-# GERBIL: a Gerbil that ./configure and make have built, with the Gambit in it; only read. The steps are those of Gerbil's src/build.sh, stage0 and the
+# GERBIL: a Gerbil after ./configure and make, or only make boot, which builds the Gambit in it; only read. The steps are those of Gerbil's src/build.sh, stage0 and the
 # Scheme of stage1, and twice, as in bootstrap.sh:
 #   make      gsc and gcc compile Scheme that Gerbil's compiler has made (build0.scm, as many at once as there are processors): a Gerbil
 #   generate  this Gerbil compiles runtime, expander, compiler and core to Scheme; `true' stands in for gsc, as in bootstrap.sh
@@ -8,6 +8,7 @@ set -e
 here=$(cd "$(dirname "$0")" && pwd); trap 's=$?; [ $s = 0 ] || tail -n 30 "$tmp/log"' EXIT
 GERBIL=$(cd "$GERBIL" && pwd); mkdir -p "$1"; tmp=$(cd "$1" && pwd); g=$GERBIL/build
 mkdir -p "$tmp/home" "$tmp/src"; cp -r "$GERBIL/src/gerbil" "$GERBIL/src/build" "$tmp/src"; cd "$tmp/src"
+[ -f gerbil/runtime/version.ss ] || echo '(def (gerbil-version-string) "v0.19")' > gerbil/runtime/version.ss     # as bootstrap.sh does
 gcc -O2 -o boot-gxi gerbil/boot-gxi.c
 export PATH="$g/bin:$PATH" GERBIL_BUILD_PREFIX="$g" GERBIL_PATH="$tmp/home" GAMBOPT="~~bin=$g/bin,~~lib=$g/lib,~~include=$g/include"
 gsi=$GERBIL/bootstrap/bin/gsi; [ -x "$gsi" ] || gsi=$GERBIL/src/gambit/gsi/gsi
