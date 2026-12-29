@@ -234,9 +234,12 @@
        (not (memq (type-base (host-function-result f)) '(string bytes)))))
 
 ;; Returns the operation, after telling the compiler about it.
+;; The name of a call without arguments says what it is, for lib/eval.scm, which cannot make it: a constant, what a module asks of C while it
+;; is loaded (the flag `at-load'), or else a call.
 (define (add-host-function! name params result flags body)
   (let ((op (let loop ((n 1))
-              (let ((op (symbol-append '%host: name (string->symbol (if (= n 1) "" (string-append "-" (number->string n)))))))
+              (let ((op (symbol-append (cond ((or (pair? params) (memq 'constant flags)) '%host:) ((memq 'at-load flags) '%host-at-load:) (else '%host-call:))
+                                       name (string->symbol (if (= n 1) "" (string-append "-" (number->string n)))))))
                 (if (find-host-function op) (loop (+ n 1)) op))))
         (n (length params)))
     (let ((f (make-host-function name op params result flags body #f)))
@@ -256,7 +259,7 @@
          (bodies (filter (lambda (x) (not (symbol? x))) (cddr form)))
          (body ((if wasm? select-expression select-body) bodies signature)))
     (check-type result 'result signature)
-    (for-each (lambda (flag) (host-syntax (memq flag '(blocking calls-back)) "expected blocking, calls-back or a body:" signature))
+    (for-each (lambda (flag) (host-syntax (memq flag '(blocking calls-back at-load)) "expected blocking, calls-back or a body:" signature))
               flags)
     (let ((flags (if (any (lambda (p) (type-is? (type-base (cdr p)) 'function)) params) (adjoin-flag 'calls-back flags) flags))
           (types (cons result (map cdr params))))

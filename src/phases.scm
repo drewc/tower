@@ -247,13 +247,13 @@
 ;; it has in C is there, but only fails when called. The compiler puts the real one in its place: src/r7rs-host.scm.
 (define (absent-host-library)
   (define (nothing x) (list (base 'begin)))
-  ;; (define-host (name parameter ...) ...), and define-for-host. Without parameters it is what a module asks of C while it is loaded, a constant
-  ;; or an initialization, as Gerbil's modules do with ##c-code: 0.
+  ;; (define-host (name parameter ...) ...), and define-for-host. One without parameters and with the flag `at-load' is what a module asks of C
+  ;; while it is loaded, as Gerbil's modules do with ##c-code: 0.
   (define (stub x)
     (check-length x 2)
     (let* ((head (plain (cadr x))) (name (car head)))
       (list (base 'define) (cons name (base 'l))
-            (if (null? (cdr head)) 0
+            (if (and (null? (cdr head)) (any (lambda (e) (and (identifier? e) (eq? (bare e) 'at-load))) (cddr x))) 0
                 (list (base 'error) (utf8->text "a procedure in C can be called only in the compiled program:") (list (base 'quote) name))))))
   (define (constant x) (check-length x 2) (list (base 'define) (cadr x) #f))
   (define (type x)                       ; its predicate: nothing here is of it

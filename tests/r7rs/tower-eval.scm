@@ -29,6 +29,9 @@
 ;; A transformer of a library that calls a procedure of one with C: `eval' expands that one again, where there is no C compiler.
 (check (list (asked) (doubled 4)) => '(2 8))
 (check (eval '(list (asked) (doubled 4)) (interaction-environment)) => '(2 8))
+;; (when the program is compiled for WebAssembly, the compiler runs the code for it, and can call: #(#f 7))
+(check (if (member (asked-c) '(#(#t 0) #(#f 7))) #t (asked-c)) => #t)
+(check (eval '(asked-c) (interaction-environment)) => #(#t 0))
 
 ;; Variables that a macro introduces are numbered, those of eval apart from those of the program.
 (define-syntax define-constant (syntax-rules () ((_ name value) (begin (define hidden value) (define (name) hidden)))))
