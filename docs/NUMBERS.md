@@ -179,7 +179,16 @@ square is exact, `inexact->exact` gives a ratio, `max` with a flonum is a flonum
 - `string->number` and the reader know `1/3`, and `string->number` also `#e1.5` and `#xff`.
 - `expt` with an exponent beyond the fixnums is an error, except for the bases 0, 1 and -1.
 
+## Flonum functions
+
+`exp log sin cos tan asin acos atan expt sqrt` give the flonum next to the true value (lib/elementary.scm; no libm, so that
+WebAssembly computes the same). A value is computed as a sum of two flonums with an error of some 2^-68, and rounded once;
+only a value closer than that to the middle between two flonums can get the other one, and we know of one in 100000 random
+arguments. `log` and `sqrt` of an exact number are rounded from that number, not from the flonum next to it.
+
 ## Tests
+
+`tests/numbers/elementary.scm` has some thousand arguments, hard ones and random ones, with the correctly rounded results.
 
 `tests/numbers/run.sh`, part of `make check` (what takes minutes: of `make check-long`). `compare.py` asks for some 41000 results on random numbers and compares them
 with Python's integers and fractions: sizes around each threshold, values around powers of 2 and 2^60, digits like 2^60 - 1 and

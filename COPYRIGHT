@@ -13,17 +13,4 @@ SPDX-License-Identifier: Apache-2.0 OR LGPL-2.1-or-later
 
 Unless you say otherwise, any contribution that you submit for inclusion in Tower is licensed as above, without additional terms or conditions.
 
-
-The elementary functions in lib/numbers.scm (exp, log, sin, cos, atan and others) use the argument reduction and the coefficients of
-fdlibm, whose notice is:
-
-  ====================================================
-  Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
-
-  Developed at SunPro, a Sun Microsystems, Inc. business.
-  Permission to use, copy, modify, and distribute this
-  software is freely granted, provided that this notice
-  is preserved.
-  ====================================================
-
 Whose ideas are in Tower, without their code, is in docs/CREDITS.md.

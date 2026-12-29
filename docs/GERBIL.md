@@ -52,7 +52,7 @@ Gerbil's tools are not part of this, nor is loading machine code into a running 
 ## C in Gerbil programs
 
 `c-lambda`, `c-declare`, `c-define-type`, `c-initialize` and `##c-code` are Gambit's interface to C. With `tower --gambit` they are macros, of `tests/gerbil/gambit-c.scm`, that
-expand to the interface of Tower ([HOST.md](HOST.md)); `tests/gerbil/ffi.py` does the same for `convert.py`:
+expand to the interface of Tower ([HOST.md](HOST.md)):
 
 ```scheme
 (def-C-lambda SSL_new (SSL_CTX*) SSL*)                              ; std/net/ssl/libssl.ss, and what comes out:
@@ -60,7 +60,7 @@ expand to the interface of Tower ([HOST.md](HOST.md)); `tests/gerbil/ffi.py` doe
 (define-host (|std/net/ssl/libssl#SSL_new| (___arg1 (maybe |SSL_CTX*|))) (maybe |SSL*|) (c "return SSL_new(___arg1);"))
 ```
 
-`tests/gerbil/gambit.h` has the macros of Gambit that C code uses (`___BODY_AS`, `___FIX`...), for the values of Tower. Some differences remain visible in the translation:
+`tests/gerbil/gambit-c.scm` has the macros of Gambit that C code uses (`___BODY_AS`, `___FIX`...), for the values of Tower. Some differences remain visible in the translation:
 
 - An integer of 64 bits crosses as two halves, since a fixnum has 61; a list of strings as their bytes, in one string.
 - All modules come into one file of C. So static functions and macros with the same name in two modules get different ones: every file that has C is a module.
@@ -95,12 +95,11 @@ twelve are the five that fail natively, too, and seven more, for instance as the
 
 ## How it works
 
-`tests/gerbil/convert.py` puts the Scheme files into one program for Tower (with `CONVERT=no`, `tower --gambit` takes them as they are:
-*Programs written for Gambit* in docs/R7RS.md), and `gambit.sld` is a library with what they want from Gambit: some
+`tower --gambit` compiles the Scheme files as they are, one `include` per file (*Programs written for Gambit* in docs/R7RS.md), and `gambit.sld` is a library with what they want from Gambit: some
 1200 names, whose interface is Gambit's and whose definitions are ours. A procedure of Gambit that we do not have says so when it is called.
 
-Do they do what Gambit's do? `make check-gambit-same` asks 2847 questions, also what a wrong argument gives, and compares with the answers of Gambit, which are kept
-in `tests/gerbil/same/gambit.txt`: 2686 are the same. The others are in `known.txt`, each with a reason; most are the same kind of error in other words.
+Do they do what Gambit's do? `make check-gambit-same` asks 3528 questions, also what a wrong argument gives, and compares with the answers of Gambit, which are kept
+in `tests/gerbil/same/gambit.txt`: 3342 are the same. The others are in `known.txt`, each with a reason; most are the same kind of error in other words.
 Another difference is a failure. After a change of the questions, `GAMBIT=directory tests/gerbil/same/same.py --ask` asks Gambit again.
 `make check-gambit-mode` does the same for the reader and for lambda lists: `tests/gambit-mode/run.py` compiles the questions with Tower's `--gambit` and compares them with Gambit's answers, which are kept beside them.
 Differences are in `tests/gambit-mode/known.txt`, each with a reason, and those marked TODO are gaps of ours that a Gerbil program could notice.

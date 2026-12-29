@@ -42,11 +42,9 @@ js fail sync/wg-test  processes
 # And what fails only here
 js fail crypto/cipher-test  C of OpenSSL
 js fail crypto/libcrypto-test  C of OpenSSL
-js fail net/http/http-test  localhost is ::1 first in node, and the server of the test is on 127.0.0.1
 js fail net/http/server/ban-test  shared memory, in C
 js fail net/http/server/rate-limit-test  shared memory, in C
 js fail net/http/server/proxy-tls-test  another error of TLS than OpenSSL's
-js fail net/websocket/socket-test  node removes the file of a socket that it closes
 both slow cli/multicall-test 400
 both slow ensemble/host/host-test 400
 both slow ensemble/host/outbound-test 400

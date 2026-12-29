@@ -1,7 +1,7 @@
 ;;; gambit-vectors.scm -- part of gambit.sld: vectors of numbers, and what only loaded files ask for.
 
 ;; u8vectors are bytevectors, and f64vectors are Tower's. Of the others the library of Gerbil has literals, and little else: each is
-;; a record of its subtype and an ordinary vector, or a bytevector if they have 64 bits, as C code takes them from there (gambit.h). An element of an
+;; a record of its subtype and an ordinary vector, or a bytevector if they have 64 bits, as C code takes them from there (gambit-c.scm). An element of an
 ;; f32vector is a flonum rounded to 32 bits.
 (define new-number-vector make-%number-vector)        ; the record of the core: literals are of it
 (define number-vector? %number-vector?)

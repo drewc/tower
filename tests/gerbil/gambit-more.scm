@@ -142,20 +142,23 @@
 (define ignore-hidden: (string->keyword "ignore-hidden"))
 (define (directory-files . path)          ; its names; or the settings (path: "x" ignore-hidden: #f)
   (let* ((settings (if (pair? path) (car path) (current-directory))) (hidden? (if (pair? settings) (memq (option ignore-hidden: settings #t) '(#f dot-and-dot-dot)) #f)) (path (path-of settings)))
-    (check-file (eq? (file-type path) 'directory) 'directory-files path)
+    (check-file (= (file-stat path 1 0) #x4000) 'directory-files path)
     (let ((l (map utf8->string (list-directory (string->utf8 (at path)))))) (if hidden? l (remove (lambda (s) (char=? (string-ref s 0) #\.)) l)))))
 (define (delete-directory path) (check-file (= 0 (remove-path path)) 'delete-directory path))
 (define (create-symbolic-link from to) (|##create-symbolic-link| from to))
 (define (|##delete-file-or-directory| path . l) (apply delete-file-or-directory path l))
 (define (shell-command command . capture?)
   (let ((capture? (and (pair? capture?) (car capture?))))
-    (cond ((= (in-javascript?) 1) (if capture? (error "shell-command: its output cannot be had" command)) (* 256 (|##shell-command| command)))
+    (cond ((and (= (in-javascript?) 1) (not (js-processes))) (if capture? (error "shell-command: its output cannot be had" command)) (* 256 (|##shell-command| command)))
           (else (let* ((p (open-process (list path: "/bin/sh" arguments: (list "-c" command) (string->keyword "stdin-redirection") #f (string->keyword "stdout-redirection") capture?)))
                        (text (if capture? (read-line p #f) #f)) (status (process-status p)))
                   (close-port p)
                   (if capture? (cons status (if (string? text) text "")) status))))))
 (define (host-name) (let ((s (if (file-exists? "/proc/sys/kernel/hostname") (read-file-string "/proc/sys/kernel/hostname") "localhost\n"))) (substring s 0 (- (string-length s) 1))))
-(define (user-name) (getenv "USER" "user"))
+(host-declare (c "#include <pwd.h>" "#include <string.h>" "#include <unistd.h>" "static char *login_name(void) { struct passwd *p = getpwuid(geteuid()); return p ? strdup(p->pw_name) : NULL; }") (wasm ""))
+(define-host (login-name) (maybe (owned string)) (c "login_name()") (wasm "#f"))
+(define (user-name)                       ; of the password file, as Gambit has it, and not of the environment, which in a container says nothing
+  (or (login-name) (if (= (in-javascript?) 1) (getenv "USER" "user") (raise (make-gambit-exception 'os-exception 'procedure user-name 'arguments '() 'message #f 'code -2)))))
 (define-same (|##host-name| host-name) (|##user-name| user-name)
   (|##file-info-device| file-info-device) (|##file-info-inode| file-info-inode) (|##file-info-number-of-links| file-info-number-of-links) (|##file-info-owner| file-info-owner)
   (|##file-info-group| file-info-group) (|##file-info-creation-time| file-info-creation-time) (|##file-info-last-change-time| file-info-last-change-time)
@@ -163,6 +166,7 @@
 
 ;; ---- The rest
 (define (abort x) (raise x))
+(define (current-thread-group) (thread-thread-group (current-thread)))
 (define (|##current-exception-handler|) (current-exception-handler))
 (define (|##check-heap-limit|) #f)
 (define (|##os-path-normalize-directory| path) (if (or (not path) (= (file-stat path 1 0) #x4000)) (path-append (or (and path (path-normalize path)) first-directory) "") -1))
@@ -178,7 +182,7 @@
 (define (|##make-global-var| name) (hash-table-set! made-variables name #t) name)
 (define (|##global-var?| name) (or (hash-table-ref/default made-variables name #f) (guard (x (#t #f)) (evaluate name) #t)))
 (define (|##global-var-ref| name) (guard (x (#t |#!unbound|)) (evaluate name)))
-;; A foreign object is one of JavaScript (gambit-js.scm) or one of C: ffi.py makes a type of Tower for each type that a program defines, and says here how it is called.
+;; A foreign object is one of JavaScript (gambit-js.scm) or one of C: c-define-type makes a type of Tower for each type that a program defines, and says here how it is called.
 (define host-types '())                   ; (predicate . tags) of each
 (define (register-host-type! test? tags) (set! host-types (cons (cons test? tags) host-types)))
 (define (foreign? x) (or (js-foreign? x) (host-value? x) (child? x)))
@@ -281,12 +285,12 @@
         (let ((wait (if (vector-ref condvar 2) wait-for-output wait-for-input)) (fd (vector-ref condvar 1)) (limit (and (real? until) (s:seconds->time until))))
          (waiting condvar limit (if limit (wait fd (max 0 (- until (current-second)))) (wait fd)))))))
 (host-declare (c "int poll_close(int);") (wasm ""))
-(define-host (close-descriptor (fd int)) int (c "poll_close(fd)") (wasm "(%close fd)"))  ; and wake whoever waits for it
+(define-host (os:close-descriptor (fd int)) int (c "poll_close(fd)") (wasm "(%close fd)"))  ; and wake whoever waits for it
 (define (close-raw-device! p)
   (let ((condvar (or (|##vector-ref| p 16) (|##vector-ref| p 17))))
     (if condvar (begin (|##vector-set!| p 16 #f) (|##vector-set!| p 17 #f) (close-descriptor (vector-ref condvar 1)))) (|##void|)))
 
-;; ---- Child processes for std/os/process, whose own C code calls fork_child and gets the number of the process, or a negative one for an error; ffi.py has that
+;; ---- Child processes for std/os/process, whose own C code calls fork_child and gets the number of the process, or a negative one for an error; c-lambda has that
 ;; made an object by `process-device'. The system has a file that can be read when a process has ended, so waiting for one is like waiting for input.
 (host-declare (c "#include <errno.h>" "#include <signal.h>" "#include <unistd.h>" "#include <sys/syscall.h>" "#include <sys/wait.h>"
                  "static word fork_child(void (*child)(void *), void *context) {"
@@ -299,8 +303,8 @@
 (define-host (|##os-device-process-fork-function|) long (c "return (long)fork_child;") (wasm "#f"))
 (define-host (open-child (pid int)) int
   (c "#ifdef SYS_pidfd_open" "return syscall(SYS_pidfd_open, pid, 0);" "#else" "return -1;" "#endif") (wasm "-1"))
-(define-host (child-ended (pid int)) int (c "int status; pid_t r = waitpid(pid, &status, WNOHANG); return r == pid ? status : r < 0 && errno != EINTR ? -errno : -1000000;") (wasm "-1000000"))
-(define-host (signal-child (pid int) (signal int)) int (c "return kill(pid, signal) && errno != ESRCH ? -errno : 0;") (wasm "0"))
+(define-host (os:child-ended (pid int)) int (c "int status; pid_t r = waitpid(pid, &status, WNOHANG); return r == pid ? status : r < 0 && errno != EINTR ? -errno : -1000000;") (wasm "-1000000"))
+(define-host (os:signal-child (pid int) (signal int)) int (c "return kill(pid, signal) && errno != ESRCH ? -errno : 0;") (wasm "0"))
 (define-record-type child (new-child pid fd status) child? (pid child-pid) (fd child-fd set-child-fd!) (status child-status set-child-status!))
 (define (process-device pid) (if (< pid 0) pid (new-child pid (open-child pid) #f)))
 (define (|##os-device-process-pid| x) (child-pid x))
@@ -335,7 +339,7 @@
   "static int high(int fd) { int r = fcntl(fd, F_DUPFD_CLOEXEC, 3); int e = errno; close(fd); errno = e; return r; }"
   "static int make_pipe(int p[2]) { return pipe(p) || (p[0] = high(p[0])) < 0 || (p[1] = high(p[1])) < 0 ? -1 : 0; }") (wasm ""))
 ;; redirect: 1 its input, 2 its output, 4 what it says about errors. pid is negative for an error
-(define-host (launch-process (arguments bytes) (environment bytes) (own int) (directory string) (redirect int)) (list (pid int) (to int) (from int))
+(define-host (os:launch-process (arguments bytes) (environment bytes) (own int) (directory string) (redirect int)) (list (pid int) (to int) (from int))
   (c "int in[2] = { -1, -1 }, out[2] = { -1, -1 }, report[2] = { -1, -1 }, error = 0; word r = FIX(-1);"
      "struct launch l = { strings_of((const char *)arguments, arguments_length), own ? strings_of((const char *)environment, environment_length) : NULL, directory, { -1, -1, -1 }, -1 };"
      "if (make_pipe(report) || ((redirect & 1) && make_pipe(in)) || ((redirect & 6) && make_pipe(out))) error = errno;"
@@ -352,8 +356,8 @@
      "if (in[1] >= 0) fcntl(in[1], F_SETFL, O_NONBLOCK);"
      "free(l.argv); free(l.env);"
      "*pid = error ? -error : (int)UNFIX(r); *to = in[1]; *from = out[0];") (wasm "(list -1 -1 -1)"))
-(define-host (read-descriptor (fd int) (b bytes) (size int)) int (c "ssize_t n = read(fd, (void *)b, size); return n < 0 ? -errno : n;") (wasm "-1"))
-(define-host (write-descriptor (fd int) (b bytes) (start int) (size int)) int
+(define-host (os:read-descriptor (fd int) (b bytes) (size int)) int (c "ssize_t n = read(fd, (void *)b, size); return n < 0 ? -errno : n;") (wasm "-1"))
+(define-host (os:write-descriptor (fd int) (b bytes) (start int) (size int)) int
   (c "ssize_t n = write(fd, (const char *)b + start, size); return n >= 0 ? n : errno == EAGAIN || errno == EINTR ? 0 : -errno;") (wasm "-1"))
 (define (open-process x) (start-process x 3 'open-process))
 (define (open-input-process x) (let ((p (start-process x 1 'open-input-process))) (close-output-port p) p))
@@ -365,7 +369,7 @@
 (define (start-process x direction who)
   (let* ((l (if (string? x) (list path: x) x)) (path (option path: l "")) (arguments (option arguments: l '())))
     (define (redirected? name default bit) (if (option (string->keyword name) l default) bit 0))
-    (if (= (in-javascript?) 1)
+    (if (and (= (in-javascript?) 1) (not (js-processes)))
         (new-process (if (equal? path "true") 0 (* 256 (apply run-program (map string->utf8 (cons path arguments))))))
         (let ((environment (setting "environment" l)) (directory (setting "directory" l)))
           (if (setting "pseudo-terminal" l) (error "a process with a terminal of its own is not supported; there is std/os/process" path))
@@ -379,26 +383,35 @@
               (set-source-child! p (process-device pid)) (set-source-out! p (open-output-u8vector)) (set-source-to! p (cadr r)) (set-source-from! p (caddr r))
               (set-source-more! p (lambda () (more-of-process p)))
               p))))))
+(define (crlf? p) (let ((n (source-name p))) (and (pair? n) (pair? (cdr n)) (eq? (cadr n) 'cr-lf))))       ; a TCP port with eol-encoding: 'cr-lf
+(define (without-returns b n)             ; the first n of the bytes, without carriage returns
+  (let loop ((l '()) (i 0)) (if (= i n) (apply bytevector (reverse l)) (loop (if (= (bytevector-u8-ref b i) 13) l (cons (bytevector-u8-ref b i) l)) (+ i 1)))))
+(define (with-returns b)
+  (let loop ((l '()) (i (- (bytevector-length b) 1)))
+    (if (< i 0) (apply bytevector l) (let ((x (bytevector-u8-ref b i))) (loop (if (= x 10) (cons 13 (cons 10 l)) (cons x l)) (- i 1))))))
 (define (more-of-process p)
   (let ((fd (source-from p)))
     (and (>= fd 0)
          (let ((b (make-bytevector 65536 0)))
            (wait-for-input fd)
            (let ((n (if (= (source-from p) fd) (read-descriptor fd b 65536) 0)))
-             (cond ((> n 0) (set-source-bytes! p (bytevector-append (bytevector-copy (source-bytes p) 0 (source-end p)) (bytevector-copy b 0 n)))
-                            (set-source-end! p (+ (source-end p) n)) #t)
+             (cond ((> n 0) (let ((new (if (crlf? p) (without-returns b n) (bytevector-copy b 0 n))))
+                              (set-source-bytes! p (bytevector-append (bytevector-copy (source-bytes p) 0 (source-end p)) new))
+                              (set-source-end! p (+ (source-end p) (bytevector-length new))) #t))
                    (else #f)))))))
 (define (send-to-process p)
-  (let* ((b (get-output-u8vector (source-out p))) (end (bytevector-length b)))
+  (let* ((b (get-output-u8vector (source-out p))) (b (if (crlf? p) (with-returns b) b)) (end (bytevector-length b)))
+    (if (and (procedure? (source-to p)) (> end 0)) ((source-to p) b))       ; a pipe in the program, see open-string-pipe
     (let loop ((start 0))
       (let ((fd (source-to p)))
-        (if (and (< start end) (>= fd 0))
+        (if (and (< start end) (number? fd) (>= fd 0))
             (let ((n (begin (wait-for-output fd) (write-descriptor fd b start (- end start)))))
               (if (< n 0) (raise (make-gambit-exception 'os-exception 'procedure 'force-output 'arguments (list p) 'message #f 'code n))) (loop (+ start n))))))
     (|##void|)))
 (define (close-to-process! p)
   (let ((fd (source-to p)))
-    (if (>= fd 0) (begin (guard (x (#t #f)) (send-to-process p)) (set-source-to! p -1) (close-descriptor fd))) (|##void|)))
+    (if (procedure? fd) (begin (send-to-process p) (fd #f)))
+    (if (and (number? fd) (>= fd 0)) (begin (guard (x (#t #f)) (send-to-process p)) (set-source-to! p -1) (close-descriptor fd))) (|##void|)))
 (define (close-from-process! p) (let ((fd (source-from p))) (if (>= fd 0) (begin (set-source-from! p -1) (close-descriptor fd))) (|##void|)))
 (define (close-process! p) (close-to-process! p) (close-from-process! p))
 (define (process-pid p) (if (process? p) 0 (child-pid (source-child p))))

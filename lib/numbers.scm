@@ -315,20 +315,6 @@
 
 ;;; ---------------------------------------------------------------- Elementary functions
 
-;; Argument reduction and polynomials are those of fdlibm (Sun Microsystems,
-;; 1993; its notice is in the file COPYRIGHT). Results differ from the correctly rounded ones by at most 1 ulp, in
-;; tests against the C library. sin and cos lose precision, gradually, when |x|
-;; exceeds 10^6 or so.
-
-;; c0 + z c1 + z^2 c2 ...
-(define (%polynomial z coefficients)
-  (if (null? (cdr coefficients))
-      (car coefficients)
-      (+ (car coefficients) (* z (%polynomial z (cdr coefficients))))))
-
-(define %ln2-high 6.93147180369123816490e-01) ; 32 bits: exact when multiplied by an exponent
-(define %ln2-low 1.90821492927058770002e-10)
-
 (define (sqrt x)
   (let ((r (flsqrt (exact->inexact x))))
     (if (and (fixnum? x) (>= x 0))
@@ -336,154 +322,17 @@
           (if (= (wrap* n n) x) n r))   ; the square of a fixnum
         r)))
 
-;; x = k ln2 + r, |r| <= ln2 / 2; exp(r) = 1 + r + r c / (2 - c).
-(define (exp x)
-  (let ((x (exact->inexact x)))
-    (cond ((not (= x x)) x)
-          ((> x 709.782712893384) +inf.0)
-          ((< x -745.1332191019412) 0.)
-          (else
-           (let ((k (flonum->fixnum (flfloor (+ (* x 1.44269504088896338700) 0.5)))))
-             (let ((high (- x (* k %ln2-high))) (low (* k %ln2-low)))
-               (let ((r (- high low)))
-                 (let ((z (* r r)))
-                   (let ((c (- r (* z (%polynomial z '(1.66666666666666019037e-01
-                                                       -2.77777777770155933842e-03
-                                                       6.61375632143793436117e-05
-                                                       -1.65339022054652515390e-06
-                                                       4.13813679705723846039e-08))))))
-                     (let ((y (- 1. (- (- low (/ (* r c) (- 2. c))) high)))
-                           (half (quotient k 2)))
-                       ;; In two steps, as 2^k can be out of range.
-                       (* y (%exp2 half) (%exp2 (- k half)))))))))))))
+(include "elementary.scm")
 
-;; x = 2^k (1 + f), with 1 + f between sqrt(1/2) and sqrt(2); s = f / (2 + f).
-(define (log x)
-  (let ((x (exact->inexact x)))
-    (cond ((= x 0) -inf.0)
-          ((not (> x 0)) +nan.0)
-          ((= x +inf.0) x)
-          ((< x 2.2250738585072014e-308) (- (log (* x 18014398509481984.)) (* 54 0.6931471805599453)))
-          (else
-           (let ((k (- (shift-right (flonum-high x) 20) 1023))
-                 (m (make-flonum (bitwise-or (bitwise-and (flonum-high x) #xFFFFF) #x3FF00000)
-                                 (flonum-low x))))
-             (if (> m 1.4142135623730951)
-                 (%log-reduced (+ k 1) (- (* 0.5 m) 1.))
-                 (%log-reduced k (- m 1.))))))))
-
-(define (%log-reduced k f)
-  (let ((s (/ f (+ 2. f))) (half (* 0.5 f f)))
-    (let ((z (* s s)))
-      (let ((r (* z (%polynomial z '(6.666666666666735130e-01 3.999999999940941908e-01
-                                     2.857142874366239149e-01 2.222219843214978396e-01
-                                     1.818357216161805012e-01 1.531383769920937332e-01
-                                     1.479819860511658591e-01)))))
-        (- (* k %ln2-high)
-           (- (- half (+ (* s (+ half r)) (* k %ln2-low))) f))))))
-
-;; Call (f n r e) where x = n pi/2 + r + e, |r| <= pi/4 or so, e tiny. pi/2 is
-;; cut in pieces of 33 bits, so that the products by n are exact.
-(define (%reduce-angle x f)
-  (let ((n (flfloor (+ (* x 0.6366197723675814) 0.5))))
-    (let ((a (- x (* n 1.57079632673412561417))) (b (* n 6.07710050630396597660e-11)))
-      (let ((r (- a b)))
-        (let ((c (- (* n 2.02226624879595063154e-21) (- (- a r) b))))
-          (let ((y (- r c)))
-            (f (- n (* 4. (flfloor (* 0.25 n)))) y (- (- r y) c))))))))
-
-(define (%sin-reduced x e)
-  (let ((z (* x x)))
-    (let ((p (%polynomial z '(8.33333333332248946124e-03 -1.98412698298579493134e-04
-                              2.75573137070700676789e-06 -2.50507602534068634195e-08
-                              1.58969099521155010221e-10)))
-          (v (* z x)))
-      (- x (- (- (* z (- (* 0.5 e) (* v p))) e) (* v -1.66666666666666324348e-01))))))
-
-(define (%cos-reduced x e)
-  (let ((z (* x x)))
-    (let ((p (* z (%polynomial z '(4.16666666666666019037e-02 -1.38888888888741095749e-03
-                                   2.48015872894767294178e-05 -2.75573143513906633035e-07
-                                   2.08757232129817482790e-09 -1.13596475577881948265e-11))))
-          (half (* 0.5 z)))
-      (let ((w (- 1. half)))
-        (+ w (+ (- (- 1. w) half) (- (* z p) (* x e))))))))
-
-(define (sin x)
-  (%reduce-angle (exact->inexact x)
-    (lambda (quadrant r e)
-      (cond ((= x 0) (exact->inexact x)) ; keep the sign of -0.
-            ((= quadrant 0) (%sin-reduced r e))
-            ((= quadrant 1) (%cos-reduced r e))
-            ((= quadrant 2) (- (%sin-reduced r e)))
-            (else (- (%cos-reduced r e)))))))
-
-(define (cos x)
-  (%reduce-angle (exact->inexact x)
-    (lambda (quadrant r e)
-      (cond ((= quadrant 0) (%cos-reduced r e))
-            ((= quadrant 1) (- (%sin-reduced r e)))
-            ((= quadrant 2) (- (%cos-reduced r e)))
-            (else (%sin-reduced r e))))))
-
-(define (tan x) (/ (sin x) (cos x)))
-
-(define %pi 3.141592653589793)
-
-;; (atan y): between -pi/2 and pi/2. (atan y x): the angle of the point (x, y).
-(define (atan y . x)
-  (let ((y (exact->inexact y)))
-    (if (null? x)
-        (%atan y)
-        (let ((x (exact->inexact (car x))))
-          (cond ((and (= x 0) (= y 0)) (if (%negative-sign? x) (if (%negative-sign? y) (- %pi) %pi) y))
-                ((= x 0) (if (> y 0) (/ %pi 2) (/ %pi -2)))
-                ((> x 0) (%atan (/ y x)))
-                ((%negative-sign? y) (- (%atan (/ y x)) %pi))
-                (else (+ (%atan (/ y x)) %pi)))))))
-
-;; Reduce to |x| < 7/16 with atan x = atan c + atan ((x - c) / (1 + x c)). The
-;; constants atan c have a high and a low part.
-(define (%atan x)
-  (cond ((= x 0) x)                     ; keep the sign of -0.
-        ((< x 0) (- (%atan (- x))))
-        ((< x 0.4375) (- x (* x (%atan-tail x))))
-        ((< x 0.6875)
-         (%atan-from 4.63647609000806093515e-01 2.26987774529616870924e-17
-                     (/ (- (* 2. x) 1.) (+ 2. x))))
-        ((< x 1.1875)
-         (%atan-from 7.85398163397448278999e-01 3.06161699786838301793e-17
-                     (/ (- x 1.) (+ x 1.))))
-        ((< x 2.4375)
-         (%atan-from 9.82793723247329054082e-01 1.39033110312309984516e-17
-                     (/ (- x 1.5) (+ 1. (* 1.5 x)))))
-        ((>= x 2.4375)
-         (%atan-from 1.57079632679489655800e+00 6.12323399573676603587e-17 (/ -1. x)))
-        (else x)))                      ; nan
-
-(define (%atan-from high low x)
-  (- high (- (- (* x (%atan-tail x)) low) x)))
-
-(define (%atan-tail x)                  ; 1 - atan(x) / x
-  (let ((z (* x x)))
-    (* z (%polynomial z '(3.33333333333329318027e-01 -1.99999999998764832476e-01
-                          1.42857142725034663711e-01 -1.11111104054623557880e-01
-                          9.09088713343650656196e-02 -7.69187620504482999495e-02
-                          6.66107313738753120669e-02 -5.83357013379057348645e-02
-                          4.97687799461593236017e-02 -3.65315727442169155270e-02
-                          1.62858201153657823623e-02)))))
-
-;; A fixnum when both arguments are and b >= 0. Integer powers are computed by
-;; repeated squaring, others as exp(b log a), which for a large result has a
-;; relative error of up to 1e-13.
+;; A fixnum when both arguments are and b >= 0. Integer powers of exact numbers are computed by repeated squaring,
+;; those of flonums by %flonum-power.
 (define (expt a b)
   (define (power a n)                   ; n > 0
     (cond ((eq? n 1) a)
           ((even? n) (power (* a a) (quotient n 2)))
           (else (* a (power a (- n 1))))))
-  (cond ((and (flonum? b) (= b (flfloor b)) (< (abs b) 1e9))
-         (expt (exact->inexact a) (flonum->fixnum b)))
-        ((flonum? b) (if (= a 0) (if (> b 0) 0. +inf.0) (exp (* b (log a)))))
+  (cond ((flonum? b) (%flonum-power (exact->inexact a) b))
         ((eq? b 0) (if (flonum? a) 1. 1))
+        ((flonum? a) (%flonum-integer-power a b))
         ((> b 0) (power a b))
         (else (/ 1 (power a (- b))))))

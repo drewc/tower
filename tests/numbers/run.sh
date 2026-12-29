@@ -43,6 +43,8 @@ variant tiny "$tiny" numbers; all_cores tiny
 variant addresses "-O1 -g -fsanitize=address,undefined" numbers; all_cores addresses
 #@ races long
 variant races "-O1 -g -fsanitize=thread" numbers; all_cores races
+#@ elementary
+variant elementary -O2 elementary; run elementary
 #@ flonums long
 variant flonums -O2 flonums; run flonums
 "$root/bin/tower" -s "$here/flonums.scm" -o "$tmp/flonums-separate" || exit 1

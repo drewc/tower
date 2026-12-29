@@ -32,7 +32,7 @@
 (vector-ref (vector 1 2) 2) => exception: (Argument 2) Out of range | (vector-ref #(1 2) 2)
 (vector-ref (vector 1 2) -1) => exception: (Argument 2) Out of range | (vector-ref #(1 2) -1)
 (vector-ref '(1) 0) => exception: (Argument 1) VECTOR expected | (vector-ref '(1) 0)
-(vector-ref (vector 1) 1.) => exception: (Argument 1) INDEX expected | (vector-ref #(1) 1.)
+(vector-ref (vector 1) 1.) => exception: (Argument 2) Exact INTEGER expected | (vector-ref #(1) 1.)
 (vector-set! (vector 1) 1 0) => exception: (Argument 2) Out of range | (vector-set! #(1) 1)
 (make-vector -1) => exception: (Argument 1) Out of range | (make-vector -1)
 (subvector '#(1 2 3) 2 1) => exception: (Argument 2) Out of range | (vector-copy 2 1)
@@ -63,7 +63,7 @@
 (char=? #\a "a") => exception: (Argument 1) CHARACTER expected | (char=? "a")
 (integer->char -1) => exception: (Argument 1) Out of range | (integer->char -1)
 (integer->char 1114112) => exception: (Argument 1) Out of range | (integer->char 1114112)
-(integer->char 'a) => exception: (Argument 1) Out of range | (integer->char 'a)
+(integer->char 'a) => exception: (Argument 1) Exact INTEGER expected | (integer->char 'a)
 (char->integer 5) => exception: (Argument 1) CHARACTER expected | (char->integer 5)
 (gensym 5) => exception: (Argument 1) SYMBOL expected | (symbol->string 5)
 (utf8->string (u8vector 97 98 99) 1 5) => exception: (Argument 2) Out of range | (utf8->string 1 5)
@@ -93,10 +93,6 @@
 (parameterize ((5 5)) 1) => exception: Operator is not a PROCEDURE | (5)
 (getenv 5) => exception: (Argument 1) STRING expected | (get-environment-variable 5)
 (open-input-file "/no/such/file") => exception: No such file or directory | (open "/no/such/file" '(No such file or directory))
-(file-type "/no") => exception: No such file or directory | (file-info "/no")
-(directory-files "/no") => exception: No such file or directory | (file-info "/no")
-(rename-file "/no/a" "/no/b") => exception: No such file or directory | (rename-file "/no/a")
-(copy-file "/no/a" "/no/b") => exception: No such file or directory | (open "/no/a" '(No such file or directory))
 (random-real 5) => exception: Wrong number of arguments passed to procedure | (random-real 1)
 
 ; Hashes are other numbers. Nobody may count on them; equal things have equal ones

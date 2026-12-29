@@ -38,6 +38,9 @@
             return 0;
         };
         const pause = new Int32Array(new SharedArrayBuffer(4));
+        // Where a name has addresses of both kinds, IPv4 comes first, as with Gambit: many programs listen there only, and who asks takes the first.
+        const dns = process.getBuiltinModule("node:dns");
+        if (dns && dns.setDefaultResultOrder) dns.setDefaultResultOrder("ipv4first");
         return {
             args: process.argv.slice(2), directory: process.cwd(), files: fs,
             environment: () => process.env,
@@ -207,9 +210,10 @@
         const open = new Map();
         let next = 100;
         return {
-            constants: { O_RDONLY: 0, O_WRONLY: 1, O_CREAT: 64, O_TRUNC: 512, O_APPEND: 1024, O_DIRECTORY: 65536 },
+            constants: { O_RDONLY: 0, O_WRONLY: 1, O_CREAT: 64, O_EXCL: 128, O_TRUNC: 512, O_APPEND: 1024, O_DIRECTORY: 65536 },
             openSync(path, flags) {
                 let bytes = new Uint8Array(0), directory = false;
+                if (flags & 128) { let there = true; try { simple.status(path); } catch (e) { there = false; } if (there) throw failure("EEXIST"); }
                 if (!(flags & 512))
                     try { directory = simple.status(path).type === 3; if (!directory) bytes = simple.read(path); } catch (e) { if (!(flags & 64)) throw e; }
                 if (flags & 1) { if (directory) throw failure("EISDIR"); simple.write(path, bytes); }           // so that errors come now
@@ -426,7 +430,14 @@
             answers.delete(id);
             return id;
         }
-        const buffer = i => { const w = view().getUint32((buffers + 6 + 8 * i) >>> 0, true); return new Bytes(bytesAt(w + 6, view().getUint32(w, true))); };
+        // A program may keep a short bytevector, such as an address: it gets a copy, and what it has written into it meanwhile is put back.
+        const copies = new Map();
+        const buffer = i => {
+            const w = view().getUint32((buffers + 6 + 8 * i) >>> 0, true), size = view().getUint32(w, true);
+            if (size > 1024) return new Bytes(bytesAt(w + 6, size));
+            if (!copies.has(w)) copies.set(w, bytesAt(w + 6, size).slice());
+            return new Bytes(copies.get(w));
+        };
         let result, answer;
         try {
             const [what, ...l] = decode(bytesAt(p, n).slice(), buffer);
@@ -449,6 +460,7 @@
             const message = utf8(String(e && e.message || e));
             answer = Uint8Array.from([33, message.length & 255, message.length >> 8 & 255, message.length >> 16 & 255, 0, ...message]);
         }
+        for (const [w, copy] of copies) bytesAt(w + 6, copy.length).set(copy);
         view().setUint32(p, answer.length, true);
         answers.set(lastAnswer = lastAnswer % 1073741823 + 1, answer);
         return lastAnswer;

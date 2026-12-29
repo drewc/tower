@@ -2,7 +2,7 @@
 ;;; Parameters after #!optional and #!rest, declarations, calls marked ##fast-call. What they mean is in Gambit's manual; the macros are ours.
 ;;; The reader of (gambit) gives objects for #!optional and the like; like keywords, they are constants for `eval'.
 (define-library (gambit-syntax)
-  (export lambda define declare include |##fast-call| |##meta-info| |##namespace| namespace define-structure c-declare c-initialize c-define-type c-lambda define-cond-expand-feature define-type-of-thread |##c-code| |##c-module| c-define)
+  (export lambda define declare include define-macro |##fast-call| |##meta-info| |##namespace| namespace define-structure c-declare c-initialize c-define-type c-lambda define-cond-expand-feature define-type-of-thread |##c-code| |##c-module| c-define)
   (import (except (scheme base) define lambda include) (rename (only (scheme base) define lambda include) (define r7:define) (lambda r7:lambda) (include r7:include))
           (scheme case-lambda) (scheme char) (scheme cxr) (tower host) (tower syntax) (only (tower core) %named-special %keyword? %string->keyword %keyword->string))
   (begin

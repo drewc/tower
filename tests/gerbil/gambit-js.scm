@@ -87,3 +87,89 @@
        (guard (x (#t #f))
          (vector->list (|##inline-host-expression| (string-append "@host2scm@(((path, follow) => { const s = (follow ? @os_fs@.statSync : @os_fs@.lstatSync)(path);"
              " return [s.mode & 0o7777, s.mode & 0o170000, s.dev, s.ino, s.nlink, s.uid, s.gid, s.atimeMs / 1000, s.ctimeMs / 1000].map(Math.floor).map(BigInt); })(@scm2host@(@1@), @scm2host@(@2@)))") path (= follow 1))))))
+
+;; ---- Files and processes, where JavaScript can do more than WASI. gambit-more.scm and gambit-eval.scm call these.
+;; What has os: in front is what the system does natively.
+(define (js-make-directory path mode)     ; 0, or a negative number for the error. WASI has no permissions
+  (|##inline-host-expression| "((path, mode) => { try { @os_fs@.mkdirSync(path, mode); return 0; } catch (e) { return @os_encode_error@(e); } })(@scm2host@(@1@), @2@)" path mode))
+(define (js-make-file path mode new)
+  (|##inline-host-expression| (string-append "((path, mode, excl) => { try { const c = @os_fs@.constants; @os_fs@.closeSync(@os_fs@.openSync(path, c.O_WRONLY | c.O_CREAT | (excl ? c.O_EXCL : 0), mode)); return 0; }"
+                                             " catch (e) { return @os_encode_error@(e); } })(@scm2host@(@1@), @2@, @3@)") path mode (= new 1)))
+
+;; Processes as Unix has them, with node's child_process, which is only loaded when the first one is wanted. They run while we do, and whoever reads waits as for any
+;; promise. Their pipes have numbers from 4194304 on. #f where there is no child_process, as in a browser.
+(define js-process-functions "
+(() => {
+  const cp = globalThis.process?.getBuiltinModule?.('node:child_process');
+  if (!cp) return false;
+  const pipes = new Map(), children = new Map(), signals = process.getBuiltinModule('node:os').constants.signals;
+  let last = 1 << 22;
+  const words = (bytes) => new TextDecoder().decode(bytes.slice()).split('\\0').slice(0, -1);
+  const add = (pipe) => { pipes.set(++last, pipe); return last; };
+  const take = (p, size) => {
+    const c = p.chunks[0];
+    if (!c) return new Uint8Array(0);
+    if (c.length > size) p.chunks[0] = c.subarray(size); else p.chunks.shift();
+    return new Uint8Array(c.subarray(0, size));
+  };
+  const wake = (p) => { while (p.waiters.length && (p.chunks.length || !p.open)) p.waiters.shift()(); };
+  return [
+    (args, env, own, directory, redirect) => new Promise((resolve) => {
+      const [path, ...rest] = words(args), failed = (e) => resolve([e.errno || -5, -1, -1]);
+      const stdio = [1, 2, 4].map((bit) => redirect & bit ? 'pipe' : 'inherit');
+      let child;
+      try {
+        child = cp.spawn(path, rest, { stdio, cwd: directory || undefined,
+          env: own ? Object.fromEntries(words(env).map((s) => [s.split('=', 1)[0], s.slice(s.indexOf('=') + 1)])) : undefined });
+      } catch (e) { return failed(e); }
+      child.on('error', failed);
+      child.once('spawn', () => {
+        const record = { status: -1000000 };
+        children.set(child.pid, record);
+        child.on('exit', (code, signal) => { record.status = signal ? signals[signal] : code << 8; });
+        let to = -1, from = -1;
+        if (child.stdin) { const p = { stream: child.stdin, input: true }; p.stream.on('error', () => { p.broken = true; }); to = add(p); }
+        const outputs = [child.stdout, child.stderr].filter(Boolean);
+        if (outputs.length) {
+          const p = { streams: outputs, chunks: [], waiters: [], open: outputs.length };
+          for (const s of outputs) { s.on('data', (d) => { p.chunks.push(d); wake(p); }); s.on('error', () => {}); s.once('close', () => { p.open--; wake(p); }); }
+          from = add(p);
+        }
+        resolve([child.pid, to, from]);
+      });
+    }),
+    (fd, size) => {
+      const p = pipes.get(fd);
+      if (!p) return new Uint8Array(0);
+      return p.chunks.length || !p.open ? take(p, size) : new Promise((resolve) => p.waiters.push(() => resolve(take(p, size))));
+    },
+    (fd, bytes, start, size) => {
+      const p = pipes.get(fd);
+      if (!p || p.broken) return -32;
+      p.stream.write(bytes.slice(start, start + size));
+      return size;
+    },
+    (fd) => {
+      const p = pipes.get(fd);
+      if (!p) return 0;
+      pipes.delete(fd);
+      if (p.input) p.stream.end(); else { p.streams.forEach((s) => s.destroy()); p.chunks = []; p.open = 0; wake(p); }
+      return 0;
+    },
+    (pid) => children.get(pid)?.status ?? -1000000,
+    (pid, signal) => { try { process.kill(pid, signal); return 0; } catch (e) { return e.code === 'ESRCH' ? 0 : e.errno || -1; } },
+  ];
+})()")
+(define js-process-table 'unknown)
+(define (js-processes)
+  (if (eq? js-process-table 'unknown) (set! js-process-table (|##inline-host-expression| (string-append "@host2scm@(" js-process-functions ")"))))
+  js-process-table)
+(define (js-process k . arguments) (apply (vector-ref (js-processes) k) arguments))
+(define (launch-process arguments environment own directory redirect)
+  (if (= (in-javascript?) 1) (vector->list (js-process 0 arguments environment (= own 1) directory redirect)) (os:launch-process arguments environment own directory redirect)))
+(define (read-descriptor fd b size)
+  (if (= (in-javascript?) 1) (let ((x (js-process 1 fd size))) (bytevector-copy! b 0 x) (bytevector-length x)) (os:read-descriptor fd b size)))
+(define (write-descriptor fd b start size) (if (= (in-javascript?) 1) (js-process 2 fd b start size) (os:write-descriptor fd b start size)))
+(define (close-descriptor fd) (if (and (= (in-javascript?) 1) (>= fd 4194304)) (js-process 3 fd) (os:close-descriptor fd)))
+(define (child-ended pid) (if (and (= (in-javascript?) 1) (js-processes)) (js-process 4 pid) (os:child-ended pid)))
+(define (signal-child pid signal) (if (and (= (in-javascript?) 1) (js-processes)) (js-process 5 pid signal) (os:signal-child pid signal)))

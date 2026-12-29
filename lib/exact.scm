@@ -367,8 +367,15 @@
       (flsqrt (%flonum x 'sqrt))
       (let ((a (%integer-sqrt (%top x))) (b (%integer-sqrt (%bottom x))))
         (cond ((and (eq? (cdr a) 0) (eq? (cdr b) 0)) (%reduced-ratio (car a) (car b)))
-              ((and (bignum? x) (> (%digit-count x) 2)) (%exact->flonum (car a))) ; also if x is no flonum
-              (else (flsqrt (%exact->flonum x)))))))
+              ((and (fixnum? x) (<= x 9007199254740992)) (flsqrt (fixnum->flonum x)))
+              (else (%inexact-root (%top x) (%bottom x)))))))
+;; The flonum nearest to sqrt(top/bottom), which is no rational number: the integer root s of q = 4^t top/bottom, with
+;; 58 bits or so, and a last bit for what is left.
+(define (%inexact-root top bottom)
+  (let* ((t (shift-right (- 115 (- (%integer-length top) (%integer-length bottom))) 1))
+         (q+r (%integer-divide (%integer-shift top (max (* 2 t) 0)) (%integer-shift bottom (max (* -2 t) 0))))
+         (s+r (%integer-sqrt (car q+r))))
+    (%nearest-flonum (bitwise-or (car s+r) (if (and (eq? (cdr q+r) 0) (eq? (cdr s+r) 0)) 0 1)) (- t))))
 
 ;;; ---------------------------------------------------------------- Transcendental functions
 
@@ -377,17 +384,24 @@
 (define (exact:log x . base)
   (cond ((pair? base) (%exact/ (exact:log x) (exact:log (car base))))
         ((eq? x 1) 0)
-        ((and (or (bignum? x) (ratio? x)) (not (%negative? (%top x)))) (- (%integer-log (%top x)) (%integer-log (%bottom x))))
+        ((and (or (bignum? x) (ratio? x)) (not (%negative? (%top x)))) (%exact-log x))
         (else (log (%flonum x 'log)))))
-(define (%integer-log n)                ; also if n is no flonum
-  (let ((s (max 0 (- (%integer-length n) 1000))))
-    (+ (log (%exact->flonum (%integer-shift n (- s)))) (* s 0.6931471805599453))))
+;; The logarithm of a positive exact number: also of one that is no flonum, or that a flonum rounds to 1. x = 2^k y
+;; with y between sqrt(1/2) and sqrt(2), and y is m + ml in two flonums.
+(define (%exact-log x)
+  (let* ((k (- (%integer-length (%top x)) (%integer-length (%bottom x))))
+         (times (lambda (x k) (if (< k 0) (%exact/ x (%integer-shift 1 (- k))) (%exact* x (%integer-shift 1 k)))))
+         (y (times x (- k)))
+         (m (%exact->flonum y))
+         (k (cond ((> m 1.4142135623730951) (+ k 1)) ((< m 0.7071067811865476) (- k 1)) (else k)))
+         (y (times x (- k)))
+         (m (%exact->flonum y)))
+    (%log-of-parts m (%exact->flonum (%exact- y (exact:exact m))) k)))
 (define (exact:sin x) (if (eq? x 0) 0 (sin (%flonum x 'sin))))
 (define (exact:cos x) (if (eq? x 0) 1 (cos (%flonum x 'cos))))
 (define (exact:tan x) (if (eq? x 0) 0 (tan (%flonum x 'tan))))
-(define (%leg x) (flsqrt (* (- 1. x) (+ 1. x)))) ; sqrt(1 - x^2)
-(define (exact:asin x) (if (eq? x 0) 0 (let ((x (%flonum x 'asin))) (atan x (%leg x)))))
-(define (exact:acos x) (if (eq? x 1) 0 (let ((x (%flonum x 'acos))) (atan (%leg x) x))))
+(define (exact:asin x) (if (eq? x 0) 0 (%arcsine (%flonum x 'asin))))
+(define (exact:acos x) (if (eq? x 1) 0 (%arccosine (%flonum x 'acos))))
 (define (exact:atan y . x)
   (cond ((null? x) (if (eq? y 0) 0 (atan (%flonum y 'atan))))
         ((and (eq? y 0) (%exact? (car x)) (exact:positive? (car x))) 0)

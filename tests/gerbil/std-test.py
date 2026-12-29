@@ -45,10 +45,9 @@ PRIVATE = 'mount --bind "$PRIVATE" /tmp && ulimit -f 2097152 && exec setpriv --a
 
 def run(test):
     with tempfile.TemporaryDirectory(prefix="std-test.") as private:
-        env = dict(os.environ, TARGET=target, STD=std, TEST=test, PRIVATE=private, TMPDIR="/tmp", GERBIL_HOME=directory + ("/installed" if target == "C" else "/none"), GERBIL_GSC="true", GERBIL_PATH=directory + "/home",
+        env = dict(os.environ, TARGET=target, STD=std, TEST=test, PRIVATE=private, TMPDIR="/tmp", GERBIL_HOME=directory + ("/installed" if target == "C" else "/installed-js"), GERBIL_GSC="true", GERBIL_PATH=directory + "/home",
                    GERBIL_LOADPATH=":".join([directory + "/lib-" + target + "/lib", directory + "/output1/lib", directory + "/src"]))
-        if target == "C":
-            env["PATH"] = directory + "/installed/bin:" + env["PATH"]
+        env["PATH"] = env["GERBIL_HOME"] + "/bin:" + env["PATH"]
         start, seconds = time.time(), max(limit, slow.get(test, 0))
         command = ["unshare", "-c", "--keep-caps", "-m", "sh", "-c", PRIVATE, "sh", "timeout", "-k", "5", str(seconds), gerbil, here + "/std-test.ss"]
         with open(out + "/" + test.replace("/", "_"), "wb+") as log:

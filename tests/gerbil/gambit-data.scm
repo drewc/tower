@@ -300,7 +300,7 @@
 (define-own-structure macro-type-table (new-table hash-table options) table? (1 hash-table-of set-hash-table-of!) (2 table-options set-table-options!))
 (define missing (list 'missing))
 (define (option name options default)
-  (cond ((null? options) default) ((eq? (car options) name) (cadr options)) (else (option name (cddr options) default))))
+  (cond ((null? options) default) ((and (eq? (car options) name) (not (eq? (cadr options) absent))) (cadr options)) (else (option name (cddr options) default))))
 (define test: (string->keyword "test"))
 (define hash: (string->keyword "hash"))
 (define init: (string->keyword "init"))
@@ -311,7 +311,8 @@
   (let loop ((l options) (i 1))
     (if (pair? l)
         (let ((name (car l)) (x (cadr l)))
-          (cond ((memq name (list test: hash: init: weak-keys: weak-values:)))
+          (cond ((eq? x absent))          ; as if it was not given: Gerbil's hash tables pass it on
+                ((memq name (list test: hash: init: weak-keys: weak-values:)))
                 ((memq name (list size: min-load: max-load:))
                  (if (not (if (eq? name size:) (and (number? x) (exact? x) (integer? x)) (real? x))) (raise-type-error (if (eq? name size:) 'EXACT-INTEGER 'REAL) 'make-table options 2)))
                 (else (raise (make-gambit-exception 'unknown-keyword-argument-exception 'procedure 'make-table 'arguments options))))
