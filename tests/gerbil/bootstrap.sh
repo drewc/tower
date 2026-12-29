@@ -45,7 +45,7 @@ make_gerbil() {                         # name, directory with gerbil/: its Sche
 }
 compile() {                             # name: $tmp/name.d/gerbil.scm becomes $tmp/name
     n=$1
-    (cd "$tmp/$n.d" && "${TOWER:-$root/bin/tower}" --gambit gerbil.scm $with -o "$tmp/$n") > "$tmp/log" 2>&1 || fail "tower" "$tmp/log"
+    (cd "$tmp/$n.d" && "${TOWER:-$root/bin/tower}" --gambit gerbil.scm $with $SWITCHES -o "$tmp/$n") > "$tmp/log" 2>&1 || fail "tower" "$tmp/log"
 }
 program() {                             # files: a program that includes them, and then does what gxc -exe does for a main procedure
     for f; do echo "(include \"$f\")"; done
@@ -61,7 +61,7 @@ build() {                               # gerbil, where the modules are that it 
 }
 
 make_wasm() {                           # name: this Gerbil in WebAssembly, and a command $tmp/name-wasm that runs it with ENGINE; $before: options for the engine
-    (cd "$tmp/$1.d" && "$root/build/tower-r7rs" --gambit gerbil.scm --library "$root/lib/" --wasm -o "$tmp/$1.wasm") > "$tmp/log" 2>&1 || fail "tower --wasm" "$tmp/log"
+    (cd "$tmp/$1.d" && "$root/build/tower-r7rs" --gambit gerbil.scm --library "$root/lib/" --wasm $SWITCHES -o "$tmp/$1.wasm") > "$tmp/log" 2>&1 || fail "tower --wasm" "$tmp/log"
     case $ENGINE in *jsc) end=-- ;; *) end= ;; esac
     mkdir -p "$tmp/js"; cp "$root/runtime/wasm/tower.js" "$tmp/js"
     printf '#!/bin/sh\nexec %s "%s" %s "%s" "$@"\n' "$ENGINE $before" "$tmp/js/tower.js" "$end" "$tmp/$1.wasm" > "$tmp/$1-wasm"; chmod +x "$tmp/$1-wasm"

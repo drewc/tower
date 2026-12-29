@@ -15,6 +15,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  SWITCHES: --small                     # CI only: the size switch for every program that bootstrap.sh compiles
   GERBIL_REV: 8961fd2bf                 # the checkout of Gerbil 0.19 that bootstrap.sh reads
   SQLITE_WASM: 3.55.0-build1            # the version of @sqlite.org/sqlite-wasm that Gerbil's js/gerbil-scheme/package.json has
   LANG: en_US.UTF-8
