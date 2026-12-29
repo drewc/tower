@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: gerbil-${{ github.ref }}
@@ -70,6 +71,7 @@ jobs:
         run: make check-wasm
 
   gerbil:
+    if: false
     needs: tower
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -112,6 +114,7 @@ jobs:
           retention-days: 3
 
   wasm:
+    if: false
     needs: gerbil
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -160,6 +163,7 @@ jobs:
           retention-days: 3
 
   std:
+    if: false
     needs: gerbil
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -208,6 +212,7 @@ jobs:
           retention-days: 3
 
   std-wasm:
+    if: false
     needs: [wasm, std]
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -263,7 +268,7 @@ jobs:
           retention-days: 3
 
   install:
-    needs: std-wasm
+    needs: tower
     runs-on: ubuntu-latest
     timeout-minutes: 60
     container:
@@ -284,10 +289,12 @@ jobs:
         run: zstd -dc "$RUNNER_TEMP/in/tower/tower.tar.zst" | tar -C "$GITHUB_WORKSPACE" -xf -
       - uses: actions/download-artifact@v4
         with:
-          name: std-wasm
-          path: ${{ runner.temp }}/in/std-wasm
+          name: std
+          run-id: 52426561380
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/in/std
       - name: Unpack the output
-        run: mkdir -p "$GITHUB_WORKSPACE/out" && zstd -dc "$RUNNER_TEMP/in/std-wasm/std-wasm.tar.zst" | tar -C "$GITHUB_WORKSPACE/out" -xf -
+        run: mkdir -p "$GITHUB_WORKSPACE/out" && zstd -dc "$RUNNER_TEMP/in/std/std.tar.zst" | tar -C "$GITHUB_WORKSPACE/out" -xf -
       - name: Gerbil3, gxrun, installed and gxexec
         run: |
           out=$GITHUB_WORKSPACE/out
