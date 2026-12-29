@@ -470,7 +470,7 @@ esac
 sed '/^#include "vm.h"$/q' "$c" | grep -q '^#define GENERATIONAL 1$' && generational=-generational CFLAGS="$CFLAGS -DGENERATIONAL=1" || generational=
 
 link="$relocations $define $link $LDFLAGS $(sed -n '2s/^.*LINK=\(.*\) \*\/$/\1/p' "$c") -lpthread -lm"
-flags="-std=gnu23 -ftrack-macro-expansion=0 -fno-math-errno $optimize $CFLAGS -w ${steps:+-DEXPLORE}"
+flags="-std=gnu23 -ftrack-macro-expansion=0 -fno-math-errno -ffp-contract=off $optimize $CFLAGS -w ${steps:+-DEXPLORE}"
 case $output in *.a) flags="$flags -ffunction-sections -fdata-sections" ;; esac      # see collect
 case $flags in *-fsanitize*) frames= ;; *) frames=-DFRAMES_FOR_GDB ;; esac       # for what we generate: see vm.h. -g has sanitizers, too
 cc() { ${CC:-gcc} $flags -I"$root/runtime/c" "$@"; }

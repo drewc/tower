@@ -9,7 +9,7 @@
 # one compiles the compiler again, giving stage2.c, which must be the same.
 
 CC      = gcc
-CFLAGS  = -std=gnu23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-maybe-musttail-local-addr
+CFLAGS  = -std=gnu23 -O2 -ffp-contract=off -Wall -Wextra -Wno-unused-parameter -Wno-maybe-musttail-local-addr
 unexport TOWER_GC                       # the compiler itself uses the copying collector, unless we say otherwise
 # Tests and compilers write a lot, and /tmp is often memory.
 export TMPDIR ?= $(CURDIR)/build/tmp
@@ -266,6 +266,7 @@ check-gambit-same: all
 # Tower's --gambit reads and treats special objects and lambda lists as Gambit does: tests/gambit-mode/run.py, the questions in its .scm files. Several seconds.
 check-gambit-mode: all
 	tests/gambit-mode/run.py
+	@if command -v node >/dev/null; then tests/gambit-mode/run.py --wasm; else echo "Gambit mode in WebAssembly: not tested, there is no node"; fi
 
 # Gerbil's compiler, compiled by Tower, compiles itself: docs/GERBIL.md. GERBIL=directory of a checkout of its version 0.19. Five minutes.
 # STD=1: its library, too; TESTS=1: and the tests of the library; ENGINE=node: all this in WebAssembly as well. An hour then.

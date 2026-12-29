@@ -69,10 +69,8 @@ with tempfile.TemporaryDirectory(prefix="same.") as tmp:
     for f in os.listdir(parts):
         if f.startswith("gambit") and f.endswith((".scm", ".sld")):
             open(tmp + "/" + f, "w").write(open(parts + "/" + f).read())
-    program = subprocess.run(["python3", "-I", parts + "/convert.py", "-main", "start#main", "-names", parts + "/names.txt", "gambit.sld", "same.scm", "ours.scm"], cwd=tmp, stdout=subprocess.PIPE, check=True).stdout.decode()
-    program = re.sub(r"\(gerbil-runtime-init! '\([^)]*\)\) ", "", program)       # this is not a program of Gerbil
-    open(tmp + "/program.scm", "w").write(program)
-    p = subprocess.run([os.environ.get("TOWER", root + "/bin/tower"), "program.scm", "-o", "program"], cwd=tmp, env=dict(os.environ, OPT="-O0"), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    open(tmp + "/program.scm", "w").write('(include "same.scm")\n(include "ours.scm")\n(##run-main (lambda () (apply start#main (cdr (command-line)))))\n')
+    p = subprocess.run([os.environ.get("TOWER", root + "/bin/tower"), "--gambit", "program.scm", "-o", "program"], cwd=tmp, env=dict(os.environ, OPT="-O0"), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if p.returncode:
         sys.exit("same.py: FAILED: tower: " + p.stdout[-2000:].decode())
     ours = numbered(a for _, a in sorted(answers(lambda first: ["./program", "cases.scm", str(first)], tmp).items()))

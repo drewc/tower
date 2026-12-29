@@ -80,7 +80,7 @@
          (handlers (letrec ((failed (lambda (c) (%fail-thread t c leave report)))) (list failed)))   ; a name for %without-threads
          (dynamic (cons (cons 'handlers handlers) (%dynamic))))
     (set-cdr! handlers handlers)        ; see %fail-thread
-    (if (pair? name) (begin (%register! parent) (%register! t)))
+    (if (and (pair? name) (car name)) (begin (%register! parent) (%register! t)))     ; with #f it would never be taken out again
     (letrec ((start (lambda ()          ; has a name for %without-threads
                       (%set-dynamic! dynamic)
                       (set-thread-pending! t #f) ; now it can handle interruptions

@@ -116,7 +116,7 @@
           ((range-exception) (say "(Argument " (ref 'arg-id) ") ") (call "Out of range"))
           ((invalid-utf8-encoding-exception) (say "Invalid UTF-8 encoding\n")) ((unbound-os-environment-variable-exception) (call "Unbound OS environment variable"))
           ((file-exists-exception) (call "File exists")) ((permission-denied-exception) (call "Permission denied")) ((started-thread-exception) (call "Thread is started"))
-          ((uninitialized-thread-exception) (call "Thread is not initialized")) ((join-timeout-exception) (call "'thread-join!' timed out"))
+          ((unknown-keyword-argument-exception) (call "Unknown keyword argument passed to procedure")) ((uninitialized-thread-exception) (call "Thread is not initialized")) ((join-timeout-exception) (call "'thread-join!' timed out")) ((mailbox-receive-timeout-exception) (call "mailbox receive timed out"))
           ((terminated-thread-exception) (call "Thread is terminated")) ((abandoned-mutex-exception) (say "MUTEX was abandoned\n"))
           ((datum-parsing-exception)
            (say (cond ((assq (ref 'kind) '((datum-or-eof-expected . "Datum or EOF expected") (datum-expected . "Datum expected") (incomplete-form-eof-reached . "Incomplete form, EOF reached")

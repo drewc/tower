@@ -187,3 +187,7 @@
 (show 127 (try (lambda () (r4 k: 2))))
 (show 128 (try (lambda () (r4 k: 3 4 5))))
 (show 129 (try (lambda () (r4 7 8))))
+;; Evaluated: the macros must find what they need of Tower's core in the program, also in WebAssembly
+(show 130 (eval '(let ((f (lambda (a #!key (b 2)) (list a b)))) (list (f 1) (f 1 b: 5)))))
+(show 131 (eval '(let ((f (lambda (a #!optional (b 2) #!rest c) (list a b c)))) (list (f 1) (f 1 3 4)))))
+(show 132 (eval (quote (list (keyword? foo:) (keyword->string foo:) (eq? #!void (##void))))))

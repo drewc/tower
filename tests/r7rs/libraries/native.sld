@@ -3,5 +3,5 @@
   (export two doubled)
   (import (scheme base) (tower host))
   (begin
-    (define-host (doubled (x int)) int (c "return 2 * x;") (wasm "x + x"))
+    (define-host (doubled (x int)) int (c "return 2 * x;") (wasm "(+ x x)"))
     (define (two) 2)))

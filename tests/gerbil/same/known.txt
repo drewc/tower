@@ -69,6 +69,14 @@
 (utf8->string (u8vector 97 98 99) 1 5) => exception: (Argument 2) Out of range | (utf8->string 1 5)
 (##structure-ref s1 1 t2 #f) => exception: (Argument 1) Instance of #<type #N t2> expected | (#f '#<t1 #N a: 1 b: 2>)
 (list->table 5) => exception: (Argument 1) LIST expected | (for-each 5)
+(char-set-contains? char-set:punctuation 5) => exception: (Argument 1) CHARACTER expected | (char->integer 5)
+(assoc 1 5) => exception: (Argument 2) LIST expected | (assoc 1 5)
+(assoc 1 '(1)) => exception: (Argument 1) PAIR expected | (assoc 1)
+(member 1 5) => exception: (Argument 2) LIST expected | (member 1 5)
+(call-with-values 5 list) => exception: Operator is not a PROCEDURE | (5)
+(call-with-values (lambda () 1) 5) => exception: Operator is not a PROCEDURE | (5)
+(atan 'a 1) => exception: (Argument 1) NUMBER expected | (atan 'a)
+(cell-a (values 1 2)) => exception: (Argument 1) Instance of #<type #N cell> expected | (cell-a #<values 1 2))
 (car (lambda (x) x)) => exception: (Argument 1) PAIR expected | (car '#<procedure #N>)
 ((lambda (x) x)) => exception: Wrong number of arguments passed to procedure | (#<procedure #N> 0)
 ((lambda (x) x) 1 2) => exception: Wrong number of arguments passed to procedure | (#<procedure #N> 2)
@@ -90,8 +98,6 @@
 (rename-file "/no/a" "/no/b") => exception: No such file or directory | (rename-file "/no/a")
 (copy-file "/no/a" "/no/b") => exception: No such file or directory | (open "/no/a" '(No such file or directory))
 (random-real 5) => exception: Wrong number of arguments passed to procedure | (random-real 1)
-(thread-terminate! 5) => exception: (Argument 1) Instance of #<type #N thread> expected | (thread-end 5)
-(thread-join! 5) => exception: (Argument 1) Instance of #<type #N thread> expected | (thread-running 5)
 
 ; Hashes are other numbers. Nobody may count on them; equal things have equal ones
 (equal?-hash 5) => 96797810
@@ -107,7 +113,8 @@
 (eqv?-hash 5) => 96797810
 (eqv?-hash 1.5) => 422990361
 
-; Tower has other tags, and flonums that are the same bits are eq?. A port is no structure, and a procedure of Tower always a closure
+; Tower has other tags, and flonums that are the same bits are eq?. A port is no structure, and a procedure of Tower always a closure.
+; Gerbil does not ask for the tag of an object; instance tests answer for ports as for structures (port-instance-of?)
 (##type 1.5) => 1
 (##type (make-table)) => 1
 (##subtyped? 1.5) => #t
@@ -128,8 +135,6 @@
 (##unchecked-structure-set! s1 7 2 t1 #f) => #!void
 (##vector-ref s1 1) => 5
 (##vector-length s1) => 3
-(##make-structure t1 3) => #<t1 #N a: #f b: #f>
-(##structure-ref (##make-structure t1 3) 1 t1 #f) => #f
 
 ; Inlined by Tower's compiler, where a check would cost every program: the end of a list in memq and assq, and a flonum divided by an exact 0
 (memq 'a 5) => #f
@@ -139,30 +144,17 @@
 ; Surrogates are characters here: Gerbil's reader needs them
 (integer->char 55296) => #\í 
 
-; Not there, since Gerbil does not use them: define-structure, object->u8vector, receive with a rest
+; Not there, since Gerbil does not use them: object->u8vector, receive with a rest
 (object->u8vector 5) => exception: Gambit's procedure is not there: object->u8vector
 (u8vector->object (object->u8vector '(1 "a" 2.5))) => exception: Unbound variable: u8vector->object
 (receive (a . b) (values 1 2 3) (list a b)) => exception: syntax: ntax (a . b)
-(define-structure point x y) => exception: Unbound variable: define-structure
-(make-point 1 2) => exception: Unbound variable: make-point
-(point? (make-point 1 2)) => exception: Unbound variable: point?
-(point-x (make-point 1 2)) => exception: Unbound variable: point-x
-(point-x 5) => exception: Unbound variable: point-x
-(equal? (make-point 1 2) (make-point 1 2)) => exception: Unbound variable: make-point
-(table-ref (let ((t (make-table))) (table-set! t (make-point 1 2) 'yes) t) (make-point 1 2) 'no) => exception: Unbound variable: make-point
 
 ; Defined by Gerbil's runtime, which is not in this program
 (raise-continuable 5) => exception: This object was raised: 5
-(##dynamic-wind void void void) => exception: Gambit's procedure is not there: void
-(void) => exception: Gambit's procedure is not there: void
-(void 1) => exception: Gambit's procedure is not there: void
 
 ; Tower cannot look for a symbol without making it
 (##find-interned-symbol "no-such-symbol-was-ever-made") => no-such-symbol-was-ever-made
 
-; make-table does not check its keywords
-(make-table size: 'a) => #<table #N>
-(make-table foo: 1) => #<table #N>
 
 ; Codes of errors are the negative numbers of errno, not Gambit's
 (err-code->string -536870911) => "error of the system"

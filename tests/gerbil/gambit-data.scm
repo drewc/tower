@@ -34,7 +34,6 @@
 (define (all? ok? type who l)             ; raises the error for the first that is not
   (let loop ((r l) (i 1)) (cond ((null? r) #t) ((ok? (car r)) (loop (cdr r) (+ i 1))) (else (raise-type-error type who l i)))))
 (define (all-fixnums who . l) (all? fixnum? 'FIXNUM who l))
-(define (flonum? x) (and (real? x) (inexact? x)))
 (define (all-flonums who . l) (all? flonum? 'FLONUM who l))
 (define (overflow who . l) (raise (make-gambit-exception 'fixnum-overflow-exception 'procedure who 'arguments l)))
 (define (divided-by-zero who . l) (raise (make-gambit-exception 'divide-by-zero-exception 'procedure who 'arguments l)))
@@ -76,6 +75,15 @@
 (define (fxarithmetic-shift-right n k)
   (all-fixnums 'fxarithmetic-shift-right n k)
   (if (|##fx<| k 0) (out-of-range 2 'fxarithmetic-shift-right n k) (shifted-right n k)))
+(define (fxwraparithmetic-shift-left n k)
+  (all-fixnums 'fxwraparithmetic-shift-left n k)
+  (if (or (|##fx<| k 0) (|##fx>| k 60)) (out-of-range 2 'fxwraparithmetic-shift-left n k) (|##fxwraparithmetic-shift-left| n k)))
+(define log                               ; of an exact 0 Gambit has none
+  (case-lambda ((x) (if (eq? x 0) (out-of-range 1 'log x) (r7:log x)))
+               ((x base) (if (eq? x 0) (out-of-range 1 'log x base) (r7:log x base)))))
+(define atan (case-lambda ((x) (r7:atan x)) ((y x) (if (and (eq? y 0) (eq? x 0)) 0 (r7:atan y x)))))
+(define (fxeven? n) (if (fixnum? n) (even? n) (all-fixnums 'fxeven? n)))
+(define (fxodd? n) (if (fixnum? n) (odd? n) (all-fixnums 'fxodd? n)))
 (define (|##fxarithmetic-shift-left| n k) (shift-left n k))
 (define (|##fxarithmetic-shift-right| n k) (shift-right n k))
 (define (|##fxarithmetic-shift| n k) (if (|##fx>=| k 0) (shift-left n k) (shift-right n (|##fx-| 0 k))))
@@ -131,7 +139,14 @@
 (define (equal?-hash x) (hash (if (number-vector? x) (number-vector-elements x) x)))
 
 ;; ---- Structures. The type of types is its own type.
-(define (|##structure| type . fields) (apply %record type fields))
+;; Compiled code calls it everywhere: no list of the fields, if they are few
+(define-syntax define-structure-maker
+  (syntax-rules ()
+    ((_ name fields ...) (define name (case-lambda fields ... ((type . rest) (apply %record type rest)))))))
+(define-structure-maker |##structure|
+  ((t) (%record t)) ((t a) (%record t a)) ((t a b) (%record t a b)) ((t a b c) (%record t a b c)) ((t a b c d) (%record t a b c d))
+  ((t a b c d e) (%record t a b c d e)) ((t a b c d e f) (%record t a b c d e f)) ((t a b c d e f g) (%record t a b c d e f g))
+  ((t a b c d e f g h) (%record t a b c d e f g h)))
 (define |##type-type| (%record #f '|##type-5| 'type 8 #f '#(id 1 #f name 5 #f flags 5 #f super 5 #f fields 5 #f)))
 (|##vector-set!| |##type-type| 0 |##type-type|)
 (define (|##type-id| t) (|##vector-ref| t 1))
@@ -149,7 +164,10 @@
 (define (|##structure?| x) (and (tower:record? x) (gambit-structure? x)))
 (define (|##structure-type| x) (|##vector-ref| x 0))
 (define (|##structure-length| x) (count-words x))
-(define (|##make-structure| type n) (%make-record type (- n 1)))      ; n words with the type, all #f
+(define (|##make-structure| type n)     ; n words with the type; as in Gambit, the fields are the type until they are set
+  (let ((s (%make-record type (- n 1))))
+    (let loop ((i 1)) (if (|##fx<| i n) (begin (|##vector-set!| s i type) (loop (|##fx+| i 1)))))
+    s))
 (define (|##structure-copy| x)
   (let* ((n (count-words x)) (s (%make-record (|##vector-ref| x 0) (- n 1))))
     (let loop ((i 1)) (if (< i n) (begin (|##vector-set!| s i (|##vector-ref| x i)) (loop (+ i 1))) s))))
@@ -183,7 +201,13 @@
 (define (|##vector->list| x)
   (let loop ((i (- (count-words x) 1)) (l '())) (if (< i 0) l (loop (- i 1) (cons (|##vector-ref| x i) l)))))
 (define (call-with-values producer consumer)
-  (let ((x (producer))) (if (|##values?| x) (apply consumer (|##vector->list| x)) (consumer x))))
+  (let ((x (producer)))
+    (if (|##values?| x)
+        (case (count-words x)                ; two and three without a list
+          ((2) (consumer (|##vector-ref| x 0) (|##vector-ref| x 1)))
+          ((3) (consumer (|##vector-ref| x 0) (|##vector-ref| x 1) (|##vector-ref| x 2)))
+          (else (apply consumer (|##vector->list| x))))
+        (consumer x))))
 
 ;; ---- Equality: structures, too, by their fields, unless their type says that they are only equal to themselves. Bit 0 of the flags: opaque;
 ;; bit 2 of those of a field: it does not count. Structures refer to each other in circles, and share parts. So, as Tower's own `equal?' does, we count
@@ -191,6 +215,7 @@
 ;; Nondestructive Equality Checking for Trees and Graphs", 2008).
 (define (equal? a b)
   (cond ((eq? a b) #t)
+        ((or (fixnum? a) (symbol? a)) #f)     ; the usual keys: only eq? ones are equal
         ((table? a)
          (and (table? b) (= (table-length a) (table-length b)) (eq? (option test: (table-options a) equal?) (option test: (table-options b) equal?))
               (not (table-search (lambda (k v) (let ((w (hash-table-ref/default (hash-table-of b) k missing))) (or (eq? w missing) (not (equal? v w))))) a))))
@@ -228,8 +253,11 @@
     (same? a b)))
 (define (|##equal?| a b) (equal? a b))
 ;; Those that compare with it
-(define (member x l . same) (r7:member x l (if (pair? same) (car same) equal?)))
-(define (assoc x l . same) (r7:assoc x l (if (pair? same) (car same) equal?)))
+;; R7RS's answer #f for what is no list
+(define (check-list who name x l i)
+  (if (not (or (pair? l) (null? l))) (raise-type-error name who (list x l) i)))
+(define member (case-lambda ((x l) (check-list member 'LIST x l 2) (r7:member x l equal?)) ((x l same) (r7:member x l same))))
+(define assoc (case-lambda ((x l) (check-list assoc 'LIST x l 2) (r7:assoc x l equal?)) ((x l same) (r7:assoc x l same))))
 (define (delete x l . same) (let ((same? (if (pair? same) (car same) equal?))) (remove (lambda (y) (same? x y)) l)))
 (define delete! delete)
 (define (all-fields t)                    ; ((name flags) ...), those of the supertypes first
@@ -248,13 +276,14 @@
 (include "gambit-types.scm")
 
 ;; Tables, threads and mutexes are structures of these types, as programs ask for their class. (define-own-structure type (make field ...) test? (field index get set) ...)
+(define (shown type) (if (eq? type (macro-type-thread)) 'THREAD type))     ; Gambit's words for a thread that is none
 (define-syntax define-own-structure
   (syntax-rules ()
     ((_ type (make field ...) test? (index get set) ...)
      (begin (define (make field ...) (%record (type) field ...))
-            (define (test? x) (and (|##structure?| x) (eq? (|##vector-ref| x 0) (type))))
-            (define (get x) (if (or (test? x) (|##structure-instance-of?| x (|##type-id| (type)))) (|##vector-ref| x index) (raise-type-error (type) 'get (list x) 1))) ...
-            (define (set x v) (if (or (test? x) (|##structure-instance-of?| x (|##type-id| (type)))) (|##vector-set!| x index v) (raise-type-error (type) 'set (list x v) 1))) ...))))
+            (define (test? x) (and (tower:record? x) (eq? (|##vector-ref| x 0) (type))))     ; with this type it is a structure: no need to ask
+            (define (get x) (if (or (test? x) (|##structure-instance-of?| x (|##type-id| (type)))) (|##vector-ref| x index) (raise-type-error (shown (type)) 'get (list x) 1))) ...
+            (define (set x v) (if (or (test? x) (|##structure-instance-of?| x (|##type-id| (type)))) (|##vector-set!| x index v) (raise-type-error (shown (type)) 'set (list x v) 1))) ...))))
 
 ;; ---- Tables: those of SRFI 69, with an `equal?' and a hash of our own, as boxes and structures are equal if what they contain is.
 (define (content-hash x . bound)
@@ -275,7 +304,19 @@
 (define test: (string->keyword "test"))
 (define hash: (string->keyword "hash"))
 (define init: (string->keyword "init"))
-(define (make-table . options) (new-table (table-by options) options))
+(define weak-keys: (string->keyword "weak-keys")) (define weak-values: (string->keyword "weak-values"))
+(define size: (string->keyword "size")) (define min-load: (string->keyword "min-load")) (define max-load: (string->keyword "max-load"))
+;; What Gambit does not take as an option of a table
+(define (check-options options)
+  (let loop ((l options) (i 1))
+    (if (pair? l)
+        (let ((name (car l)) (x (cadr l)))
+          (cond ((memq name (list test: hash: init: weak-keys: weak-values:)))
+                ((memq name (list size: min-load: max-load:))
+                 (if (not (if (eq? name size:) (and (number? x) (exact? x) (integer? x)) (real? x))) (raise-type-error (if (eq? name size:) 'EXACT-INTEGER 'REAL) 'make-table options 2)))
+                (else (raise (make-gambit-exception 'unknown-keyword-argument-exception 'procedure 'make-table 'arguments options))))
+          (loop (cddr l) (+ i 2))))))
+(define (make-table . options) (check-options options) (new-table (table-by options) options))
 (define (table-by options)
   (let ((test (option test: options r7:equal?)) (hash (option hash: options #f)))
     (if (not (procedure? test)) (raise-type-error 'PROCEDURE 'make-table options 2))
@@ -295,7 +336,7 @@
 (define table-set!
   (case-lambda ((t k v) (if (table? t) (hash-table-set! (hash-table-of t) k v) (raise-type-error (macro-type-table) 'table-set! (list t k v) 1)))
     ((t k) (if (table? t) (hash-table-delete! (hash-table-of t) k) (raise-type-error (macro-type-table) 'table-set! (list t k) 1)))))
-(define (table-length t) (hash-table-size (hash-table-of t)))
+(define (table-length t) (if (not (table? t)) (raise-type-error (macro-type-table) 'table-length (list t) 1)) (hash-table-size (hash-table-of t)))
 (define (table-for-each f t) (hash-table-walk (hash-table-of t) f) (|##void|))
 (define (table-search f t)                ; the first result that is true
   (r7:call/cc (lambda (return) (hash-table-walk (hash-table-of t) (lambda (k v) (let ((x (f k v))) (if x (return x))))) #f)))

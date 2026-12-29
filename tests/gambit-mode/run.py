@@ -9,6 +9,7 @@ and the programs are compiled by Tower --gambit at the same time, with OPT=-O0.
 Accepted differences are in known.txt, as "read N answer" or "lambda N answer": the answer of ours for question N that differs from Gambit's and is accepted.
 A difference that is not there is a failure, and so is one that is there and gone. Several seconds.
   run.py                           TOWER: another bin/tower (default ../../bin/tower)
+  run.py --wasm                    in WebAssembly, with ENGINE (default node)
   GAMBIT=directory run.py --ask    asks the Gambit there, with bin/gsc, and writes read.txt and lambda.txt: after a change"""
 import contextlib
 import glob
@@ -24,6 +25,9 @@ here = os.path.dirname(os.path.abspath(__file__))
 root = os.path.abspath(here + "/../..")
 resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 programs = ("read", "lambda", "values", "c", "vectors")
+wasm = "--wasm" in sys.argv
+if wasm:
+    programs = tuple(p for p in programs if p != "c")     # there is no C
 scratch = os.environ.get("TMPDIR") or os.path.expanduser("~/.cache/tower-scratch/tmp")
 os.makedirs(scratch, exist_ok=True)
 
@@ -95,7 +99,8 @@ def check(tower):
         try:
             for name in programs:                   # all compiled at the same time
                 env = dict(os.environ, OPT="-O0")
-                procs[name] = subprocess.Popen([tower, "--gambit", "p" + name + ".scm", "-o", "program"], cwd=dirs[name], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                command = [root + "/build/tower-r7rs", "--gambit", "p" + name + ".scm", "--library", root + "/lib/", "--wasm", "-o", "program.wasm"] if wasm else [tower, "--gambit", "p" + name + ".scm", "-o", "program"]
+                procs[name] = subprocess.Popen(command, cwd=dirs[name], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         except OSError as e:
             for p in procs.values():
                 p.kill()
@@ -111,7 +116,7 @@ def check(tower):
                     tail = out[-2000:].decode(errors="replace")
                     return ["%s.scm: tower --gambit: %s" % (name, tail), "Gambit mode: FAILED, tower --gambit could not compile %s.scm" % name], 1
                 try:
-                    r = subprocess.run(["./program"], cwd=dirs[name], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
+                    r = subprocess.run([os.environ.get("ENGINE", "node"), root + "/runtime/wasm/tower.js", "program.wasm"] if wasm else ["./program"], cwd=dirs[name], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
                     ours[name] = answers_of(r.stdout.decode(errors="replace"))
                 except (OSError, subprocess.TimeoutExpired) as e:
                     ours[name] = {}
@@ -140,7 +145,7 @@ def check(tower):
     if bad:
         lines.append("Gambit mode: FAILED, %d of %d differ" % (bad, total))
         return lines, 1
-    return ["Gambit mode: ok, %d answers, %d known differences" % (total, accepted)], 0
+    return ["Gambit mode%s: ok, %d answers, %d known differences" % (", WebAssembly" if wasm else "", total, accepted)], 0
 
 
 if "--ask" in sys.argv:

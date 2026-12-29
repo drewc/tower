@@ -1042,6 +1042,7 @@
 (define (refused-extension? name)
   (and pure-r7rs? (pair? name) (eq? (car name) 'tower) (not (and source-file (string-prefix? (installed-libraries) source-file)))))
 
+(define names-of-core '())               ; what was imported from (tower core): macros may bring these names into code for `eval'
 ;; An import set -> ((name . meaning) ...)
 (define (import-set x)
   (define (modifier? name) (and (eq? (car x) name) (pair? (cdr x)) (pair? (cadr x))))
@@ -1049,6 +1050,7 @@
   (check-form (and (list? x) (pair? x)) x)
   (cond ((refused-extension? (if (modifier? 'only) (cadr x) x)) (r7rs-error "an extension of Tower, which programs in pure R7RS (--r7rs) do not have:" x))
         ((and (modifier? 'only) (equal? (cadr x) '(tower core)))        ; it has too many names to list them
+         (set! names-of-core (append (cddr x) names-of-core))
          (map (lambda (name) (cons name (cons 'global name))) (cddr x)))
         ((modifier? 'only)
          (let ((l (import-set (cadr x)))) (map (lambda (name) (entry name l)) (cddr x))))

@@ -19,7 +19,7 @@
 (define (compiler-command)
   (string-append (setting "CC" "gcc") " -std=gnu23 " (setting "OPT" "-O3") " "
                  (setting "CFLAGS" "") (if (string-search (setting "CFLAGS" "") "-fsanitize") "" " -DFRAMES_FOR_GDB")
-                 " -w -ftrack-macro-expansion=0 -fno-math-errno -fPIC -fno-plt -fvisibility=hidden -ftls-model=initial-exec -DFOR_MODULE"))
+                 " -w -ftrack-macro-expansion=0 -fno-math-errno -ffp-contract=off -fPIC -fno-plt -fvisibility=hidden -ftls-model=initial-exec -DFOR_MODULE"))
 (define (runtime-directory) (string-append library-directory "../runtime/c"))
 (define (include-option) (string-append " -I " (quoted (runtime-directory)) " "))
 
