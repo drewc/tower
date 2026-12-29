@@ -166,6 +166,7 @@
     (if (and (pair? limit) (> (string-length s) (car limit))) (let ((n (car limit))) (if (< n 3) (substring "..." 0 n) (string-append (substring s 0 (- n 3)) "..."))) s)))
 
 ;; ---- Ports
+(define (a-port type who x) (if (not (or (port? x) (process? x))) (raise-type-error type who (list x) 1)))
 (define call-with-output-string           ; (f), or a string to begin with or settings, and f
   (case-lambda
     ((f) (let ((port (open-output-string))) (f port) (get-output-string port)))
@@ -177,11 +178,12 @@
     (close-output-port port)
     result))
 (define (force-output . port)
+  (if (pair? port) (a-port 'object-output-port 'force-output (car port)))
   (let ((port (if (and (pair? port) (output-port? (car port))) (car port) (current-output-port)))) (if (source? port) (send-to-process port) (flush-output-port port))))
 ;; A port of Gambit for bytes takes characters as well, in UTF-8; one of R7RS is for one of the two. So it becomes what it is used as: a port of Tower is
 ;; a record (lib/r7rs/ports.scm) of 1 its port in the core, 2 whether it is for text, 3 whether it is open, 4 its kind if nothing else has to be looked at.
 (define (as port text?)
-  (if (source? port) (as (or (source-out port) (error "not an output port:" port)) text?) (as-kind port text?)))
+  (if (source? port) (as (or (source-out port) (error (if text? "write-string: not an open textual output port" "write-u8: not an open binary output port") port)) text?) (as-kind port text?)))
 (define (as-kind port text?)
   (if (and (r7:port? port) (not (eq? (|##vector-ref| port 2) text?)))
       (begin (|##vector-set!| port 2 text?)

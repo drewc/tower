@@ -75,7 +75,6 @@
 (member 1 5) => exception: (Argument 2) LIST expected | (member 1 5)
 (call-with-values 5 list) => exception: Operator is not a PROCEDURE | (5)
 (call-with-values (lambda () 1) 5) => exception: Operator is not a PROCEDURE | (5)
-(atan 'a 1) => exception: (Argument 1) NUMBER expected | (atan 'a)
 (cell-a (values 1 2)) => exception: (Argument 1) Instance of #<type #N cell> expected | (cell-a #<values 1 2))
 (car (lambda (x) x)) => exception: (Argument 1) PAIR expected | (car '#<procedure #N>)
 ((lambda (x) x)) => exception: Wrong number of arguments passed to procedure | (#<procedure #N> 0)
@@ -94,6 +93,35 @@
 (getenv 5) => exception: (Argument 1) STRING expected | (get-environment-variable 5)
 (open-input-file "/no/such/file") => exception: No such file or directory | (open "/no/such/file" '(No such file or directory))
 (random-real 5) => exception: Wrong number of arguments passed to procedure | (random-real 1)
+(atan 1 2 3) => exception: Wrong number of arguments passed to procedure | (atan 3)
+(list->f64vector 5) => exception: (Argument 1) LIST expected | (list->f64vector 5)
+(list->f64vector '(1. 2)) => exception: (Argument 1) Inexact REAL LIST expected | (list->f64vector '(1. 2))
+(list->f64vector '(1 . 2)) => exception: (Argument 1) PROPER LIST expected | (list->f64vector '(1 . 2))
+(read-line 'a) => exception: (Argument 1) Character INPUT PORT expected | (read-char 'a)
+(read-line "abc") => exception: (Argument 1) Character INPUT PORT expected | (read-char "abc")
+(close-port 5) => exception: (Argument 1) PORT expected | (close-port 5)
+(close-port 'a) => exception: (Argument 1) PORT expected | (close-port 'a)
+(close-port "abc") => exception: (Argument 1) PORT expected | (close-port "abc")
+(close-input-port 5) => exception: (Argument 1) PORT expected | (close-port 5)
+(close-input-port 'a) => exception: (Argument 1) PORT expected | (close-port 'a)
+(close-input-port "abc") => exception: (Argument 1) PORT expected | (close-port "abc")
+(display 1 5) => exception: (Argument 2) Character OUTPUT PORT expected | (write-string 5)
+(write-substring "abc" 0 1 5) => exception: (Argument 2) Character OUTPUT PORT expected | (write-string 5)
+(read-substring (make-string 1) 0 1 5) => exception: (Argument 1) Character INPUT PORT expected | (read-char 5)
+(read-subu8vector (make-u8vector 1) 0 1 5) => exception: (Argument 1) Byte INPUT PORT expected | (read-bytevector! 5)
+(write-subu8vector (make-u8vector 1) 0 1 5) => exception: (Argument 2) Byte OUTPUT PORT expected | (write-bytevector 5)
+(pretty-print 1 5) => exception: (Argument 2) Character OUTPUT PORT expected | (write-string 5)
+(read-char (open-output-string)) => exception: (Argument 1) Character INPUT PORT expected | (read-char #<output-port #N (string)>)
+(write-char #\a (open-input-string "")) => exception: (Argument 2) Character OUTPUT PORT expected | (write-string #<input-port #N (string)>)
+(with-exception-catcher (lambda (e) (list (type-exception? e) (type-exception-arg-id e) (type-exception-arguments e) (type-exception-type-id e) (range-exception? e))) (lambda () (vector-ref 5 0))) => (#t 1 (5 0) VECTOR #f)
+(with-exception-catcher (lambda (e) (list (range-exception? e) (range-exception-arg-id e))) (lambda () (vector-ref (vector) 0))) => (#t 2)
+(error-exception-message 5) => exception: (Argument 1) error-exception expected | (error-exception-message 5)
+(type-exception-arg-id 'a) => exception: (Argument 1) type-exception expected | (type-exception-arg-id 'a)
+(call-with-output-string "" (lambda (p) (with-exception-catcher (lambda (e) (display-exception e p)) (lambda () (car 5))))) => "(Argument 1) PAIR expected\n(car 5)\n"
+(list-set '(1 2 3) 3 'a) => exception: (Argument 1) Longer LIST expected | (list-set '(1 2 3) 3 'a)
+(list-set '(1) -1 'a) => exception: (Argument 2) Out of range | (list-set '(1) -1 'a)
+(list-set 5 0 1) => exception: (Argument 1) PAIR expected | (list-set 5 0 1)
+(list-set '(1) 'a 1) => exception: (Argument 2) Exact INTEGER expected | (list-set '(1) 'a 1)
 
 ; Hashes are other numbers. Nobody may count on them; equal things have equal ones
 (equal?-hash 5) => 96797810
@@ -128,7 +156,6 @@
 (##eq? 2.5 2.5) => #t
 
 ; The accessors without checks: Gambit reads what is there, with its layout of a structure
-(##unchecked-structure-set! s1 7 2 t1 #f) => #!void
 (##vector-ref s1 1) => 5
 (##vector-length s1) => 3
 
@@ -150,7 +177,6 @@
 
 ; Tower cannot look for a symbol without making it
 (##find-interned-symbol "no-such-symbol-was-ever-made") => no-such-symbol-was-ever-made
-
 
 ; Codes of errors are the negative numbers of errno, not Gambit's
 (err-code->string -536870911) => "error of the system"
@@ -189,41 +215,43 @@
 (make-u16vector 'a) => exception: (Argument 1) Exact INTEGER expected | (make-u16vector 'a)
 (make-s16vector 'a) => exception: (Argument 1) Exact INTEGER expected | (make-s16vector 'a)
 
-; TODO ##vector-set! is the setter of records of Tower (gambit.sld), which returns nothing; Gambit returns the vector
-(##vector-set! (vector 1 2) 0 5) => #!void
-(##vector-set! (vector 1 2) 1 5) => #!void
-
-; TODO list->f64vector is that of Tower (srfi 160), which checks an element at a time and says so
-(list->f64vector '(1 2)) => exception: (Argument 3) FLONUM expected | (f64vector-set! #f64(0. 0.) 0)
-
-; TODO the same kind of datum-parsing exception, shown by its kind: the texts are in gambit-control.scm
-(call-with-input-string "#3#" read) => exception: missing-label-definition 3
-(call-with-input-string "#0=#0#" read) => exception: illegal-label-definition 0
-(call-with-input-string "(#0=1 #0=2)" read) => exception: duplicate-label-definition 0
+; The same kind of error about the same argument, but Gambit names the parameter too
+(list->f64vector '(1 2)) => exception: (Argument 1) Inexact REAL LIST expected | (list->f64vector '(1 2))
 
 ; The token is shown as well
 (call-with-input-string "#:|a b|" read) => exception: Invalid token "#:a b"
 
-; TODO a literal out of range is an error of the reader in Gambit, here of list->u16vector
-(call-with-input-string "#u16(70000)" read) => exception: (Argument 1) Exact INTEGER expected | (list->u16vector '(70000))
+; What is no port, where the procedure that reads or writes is another one that was called inside
+(read-line 5) => exception: (Argument 1) Character INPUT PORT expected | (read-char 5)
+(read-line 5) => exception: (Argument 1) Character INPUT PORT expected | (read-char 5)
+(read-line (cons 1 2)) => exception: (Argument 1) Character INPUT PORT expected | (read-char '(1 . 2))
+(read-string 3 5) => exception: (Argument 2) Character INPUT PORT expected | (read-string 5)
+(read-string 3 5) => exception: (Argument 2) Character INPUT PORT expected | (read-string 5)
+(write-char #\a 5) => exception: (Argument 2) Character OUTPUT PORT expected | (write-char 5)
+(write-char #\a 5) => exception: (Argument 2) Character OUTPUT PORT expected | (write-char 5)
+(write-char #\a (vector)) => exception: (Argument 2) Character OUTPUT PORT expected | (write-char #())
+(write-char #\a (vector)) => exception: (Argument 2) Character OUTPUT PORT expected | (write-char #())
+(write-string "a" 5) => exception: (Argument 2) Character OUTPUT PORT expected | (write-string 5)
+(write-string "a" 5) => exception: (Argument 2) Character OUTPUT PORT expected | (write-string 5)
+(write-u8 1 5) => exception: (Argument 2) Byte OUTPUT PORT expected | (write-u8 5)
+(write-u8 1 5) => exception: (Argument 2) Byte OUTPUT PORT expected | (write-u8 5)
+(write 1 5) => exception: (Argument 2) Character OUTPUT PORT expected | (write-string 5)
+(write 1 5) => exception: (Argument 2) Character OUTPUT PORT expected | (write-string 5)
+(display "a" 5) => exception: (Argument 2) Character OUTPUT PORT expected | (write-string 5)
+(display "a" 5) => exception: (Argument 2) Character OUTPUT PORT expected | (write-string 5)
 
-; TODO what is not a port is an error of Tower's ports, and in Gambit a type exception with the number of the argument
-(read-char 5) => exception: read-char: not an open textual input port 5
-(read-char 'a) => exception: read-char: not an open textual input port a
-(read-char "abc") => exception: read-char: not an open textual input port "abc"
-(read-char '()) => exception: read-char: not an open textual input port ()
-(read-char (vector 1 2)) => exception: read-char: not an open textual input port #(1 2)
-(peek-char 5) => exception: peek-char: not an open textual input port 5
-(read-line 5) => exception: read-char: not an open textual input port 5
-(read-line (cons 1 2)) => exception: read-char: not an open textual input port (1 . 2)
-(read-string 3 5) => exception: read-string: not an open textual input port 5
-(read 5) => exception: read-string: not an open textual input port 5
-(read (list 1)) => exception: read-string: not an open textual input port (1)
-(char-ready? 5) => exception: char-ready?: not an open textual input port 5
-(write-char #\a 5) => exception: write-char: not an open textual output port 5
-(write-char #\a (vector)) => exception: write-char: not an open textual output port #()
-(write-string "a" 5) => exception: write-string: not an open textual output port 5
-(write-u8 1 5) => exception: write-u8: not an open binary output port 5
-(newline 5) => exception: newline: not an open textual output port 5
-(write 1 5) => exception: write-string: not an open textual output port 5
-(display "a" 5) => exception: write-string: not an open textual output port 5
+; Roots of negative numbers: Gambit knows the multiples of pi/3 and pi/4 exactly, we take what the general formula gives
+(expt -8 1/3) => 1.+1.732050807568877i
+(expt -8 2/3) => -1.9999999999999987+3.464101615137754i
+(expt -8 .5) => 1.7319121124709863e-16+2.82842712474619i
+
+; A string port of Tower takes bytes as well as characters, and gives them: Gambit keeps the two apart
+(read-u8 (open-input-string "a")) => 97
+(write-u8 1 (open-output-string)) => #!void
+
+; The last digit: Gambit has C's library for these, we compute them from Tower's logarithm, exponential and root
+(flexpm1 -2.5) => -.9179150013761012
+(flhypot 2. 3.) => 3.6055512754639896
+(asinh 1) => .8813735870195432
+(acosh -2.5) => 1.5667992369724113+3.141592653589793i
+(atanh -2.5) => -.42364893019360184+1.5707963267948966i
