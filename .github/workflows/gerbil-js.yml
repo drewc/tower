@@ -12,6 +12,10 @@ on:
         description: 'run id of an earlier run whose native artifact is reused (empty: build it here)'
         required: false
         default: ''
+      upstream_run:
+        description: 'run id of an earlier run whose upstream artifact the test and bench jobs reuse (empty: build it here)'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -26,7 +30,7 @@ env:
 
 jobs:
   native:
-    if: ${{ !inputs.native_run }}
+    if: ${{ !inputs.native_run && !inputs.upstream_run }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
     container:
@@ -74,7 +78,7 @@ jobs:
 
   upstream:
     needs: native
-    if: ${{ always() && !cancelled() && (needs.native.result == 'success' || needs.native.result == 'skipped') }}
+    if: ${{ !inputs.upstream_run && always() && !cancelled() && (needs.native.result == 'success' || needs.native.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
     container:
@@ -121,6 +125,7 @@ jobs:
 
   upstream-core:
     needs: upstream
+    if: ${{ always() && !cancelled() && (needs.upstream.result == 'success' || needs.upstream.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     container:
@@ -136,6 +141,8 @@ jobs:
         with:
           name: upstream
           path: ${{ runner.temp }}/in
+          run-id: ${{ inputs.upstream_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Unpack
         run: zstd -dc "$RUNNER_TEMP/in/upstream.tar.zst" | tar -C "$GITHUB_WORKSPACE" -xf -
       - name: Core smoke tests (runtime, expander, compiler)
@@ -150,6 +157,7 @@ jobs:
 
   upstream-tests:
     needs: upstream
+    if: ${{ always() && !cancelled() && (needs.upstream.result == 'success' || needs.upstream.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 240
     strategy:
@@ -169,6 +177,8 @@ jobs:
         with:
           name: upstream
           path: ${{ runner.temp }}/in
+          run-id: ${{ inputs.upstream_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Unpack
         run: zstd -dc "$RUNNER_TEMP/in/upstream.tar.zst" | tar -C "$GITHUB_WORKSPACE" -xf -
       - name: Upstream's std tests, shard ${{ matrix.shard }} of 6
@@ -183,6 +193,7 @@ jobs:
 
   bench:
     needs: upstream
+    if: ${{ always() && !cancelled() && (needs.upstream.result == 'success' || needs.upstream.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 240
     container:
@@ -198,6 +209,8 @@ jobs:
         with:
           name: upstream
           path: ${{ runner.temp }}/in
+          run-id: ${{ inputs.upstream_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Unpack upstream
         run: zstd -dc "$RUNNER_TEMP/in/upstream.tar.zst" | tar -C "$GITHUB_WORKSPACE" -xf -
       - name: Gerbil's sources for Tower, only what its make reads (as the tower job does)
