@@ -5,9 +5,9 @@ both skip interactive-test|make-test  they are about Gerbil's build
 both skip db/postgresql.*  wants a server
 both skip text/markup/djot-test  Gerbil itself does not run it
 both fail debug/heap-test  the heap of Gambit's C runtime
-both fail debug/threads-test  fails with Gambit, too
+C fail debug/threads-test  thread names and stack traces
 both fail ensemble/svc/sys/repl-test  Gambit's REPL
-both fail six-test  Gambit's infix syntax
+C fail six-test  Gambit's infix syntax
 C fail net/repl-test  Gambit's REPL
 
 # In JavaScript, as in Gerbil's own src/gerbil/js/test/std.mjs, which runs them on Gambit's back end: what is left out, and what fails there, too.
@@ -16,8 +16,6 @@ js skip os/(?!socket|sockaddr).*  the same
 js skip net/(ssl|smtp|repl)\b.*  the same
 js skip ensemble/(network/tls|keystore/persistent)\b.*  the same
 js fail cli/getopt-test  processes
-js fail cli/multicall-test  processes
-js fail cli/print-exit-test  processes
 js fail ensemble/agent-test  owners and permissions of files, for the key store
 js fail ensemble/client-test  the same
 js fail ensemble/client/shell-test  pseudo-terminals
@@ -32,13 +30,9 @@ js fail ensemble/svc/sys/exec-test  signals
 js fail ensemble/svc/sys/fs-test  processes
 js fail ensemble/svc/sys/inspect-test  the key store, as above
 js fail ensemble/svc/sys/loader-test  processes
-js fail ensemble/svc/sys/logger/files-test  processes, for gzip
 js fail ensemble/svc/sys/resolver-test  write-ahead logs in SQLite
-js fail log/rotate-test  processes, for gzip
 js fail misc/process-test  processes
-js fail number/prime-test  processes
 js fail string/path-test  wants a directory that only Gerbil's own runner has
-js fail sync/wg-test  processes
 # And what fails only here
 js fail crypto/cipher-test  C of OpenSSL
 js fail crypto/libcrypto-test  C of OpenSSL

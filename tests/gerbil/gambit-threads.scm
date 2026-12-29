@@ -105,8 +105,10 @@
 (define (run-thread t)
   (let ((how (r7:call/cc (lambda (k)
                (set-thread-leave! t k)
-               (cons 'normal (with-exception-handler (lambda (x) (|##primordial-exception-handler| x)) (thread-thunk t)))))))
-    (finish! t (car how) (cdr how))))
+               (run-in-thread (thread-thunk t))))))
+    (let ((how (if (procedure? how) (run-in-thread how) how)))     ; what is grafted on its last continuation; it may leave once more
+      (finish! t (car how) (cdr how)))))
+(define (run-in-thread thunk) (cons 'normal (with-exception-handler (lambda (x) (|##primordial-exception-handler| x)) thunk)))
 (define (|##thread-end-with-uncaught-exception!| x)
   (let* ((t (current-thread)) (leave (thread-leave t))) (if leave (leave! t (cons 'raised x)) (|##repl-exception-handler-hook| x #f))))
 (define (|##primordial-exception-handler| x) (if primordial-hook (primordial-hook x |##thread-end-with-uncaught-exception!|) (|##thread-end-with-uncaught-exception!| x)))

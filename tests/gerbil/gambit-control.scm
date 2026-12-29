@@ -20,7 +20,8 @@
 (define (continuation-capture f) (|##continuation-capture| f))
 (define (|##continuation-graft| k f . arguments) ((continuation-go k) (lambda () (apply f arguments))))
 (define (|##continuation-next| k) k)
-(define (|##continuation-last| k) k)
+(define (|##continuation-last| k)         ; where the thread began: Gerbil goes there to unwind the stack before a thread ends with an exception
+  (let ((leave (thread-leave (current-thread)))) (if leave (make-continuation leave (continuation-stack k)) k)))
 (define (display-continuation-backtrace k . options)     ; [port ...]; one line for each frame that Tower knows of, its number first as in Gambit
   (let ((port (if (pair? options) (car options) (current-output-port))))
     (let loop ((l (continuation-frames (continuation-stack k))) (i 0))

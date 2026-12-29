@@ -30,3 +30,8 @@
 (show 4 (list (big 100000000000000000) (big 18446744073709551614) (small -100000000000000000)))
 (show 5 (list (count '("a" "bb")) (count '()) (length-of "abc") (length-of #f) (half 3.) (env "NO_SUCH_VARIABLE_HERE")))
 (show 6 (map (c-lambda (int int) int "___return(___arg1 * ___arg2);") '(2 3) '(4 5)))
+(c-declare "#ifndef ___GERBIL_FFI_MACROLOGY\n#define ___GERBIL_FFI_MACROLOGY\nstatic ___SCMOBJ ffi_free (void *ptr)\n{\n free (ptr);\n return ___FIX (___NO_ERR);\n}\n#endif\n")
+(c-define-type cell "long")
+(c-define-type cell* (pointer cell (cell*) "ffi_free"))
+(define new-cell (c-lambda () cell* "___return(malloc(8));"))
+(show 7 (list (foreign? (new-cell)) (foreign? (new-cell2))))

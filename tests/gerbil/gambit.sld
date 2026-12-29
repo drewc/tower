@@ -2,7 +2,7 @@
 ;;;
 ;;; The interface is Gambit's (Marc Feeley and others; its manual, and lib/_kernel.scm, _nonstd.scm, _io.scm for the names with ##);
 ;;; the definitions are ours. What a program gets is what the runtime of Gerbil 0.19 asks for.
-;;; Not there: machine code to be loaded, weak tables; convert.py makes procedures of the missing names that say so.
+;;; Not there: machine code to be loaded, weak tables; gambit-missing.scm has procedures of the missing names that say so.
 ;;;
 ;;; **Structures** are records of Tower whose first word is not a descriptor of ours but Gambit's: another structure. The layout is that of
 ;;; vectors, so (##vector-ref s 0) is the type of s, as in Gambit. **Several values** are an object as well, of a kind of its own (8, that

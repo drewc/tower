@@ -10,7 +10,8 @@
   "static int tcp_open(const char *host, int port, int server, int reuse) {"
   "    struct addrinfo *all; int e = tcp_address(host, port, server, &all), fd = -1, one = 1;"
   "    if (e) return e;"
-  "    for (struct addrinfo *a = all; a; a = a->ai_next) {"
+  "    for (int v6 = 0; v6 < 2 && fd < 0; v6++) for (struct addrinfo *a = all; a; a = a->ai_next) {   /* IPv4 first, as Gambit does */"
+  "        if ((a->ai_family != AF_INET) != v6) continue;"
   "        fd = socket(a->ai_family, a->ai_socktype | SOCK_CLOEXEC, a->ai_protocol);"
   "        if (fd < 0) { e = -errno; continue; }"
   "        if (reuse) setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);"
@@ -26,10 +27,17 @@
   "    struct sockaddr_storage a; socklen_t n = sizeof a;"
   "    if (peer ? getpeername(fd, (void *)&a, &n) : getsockname(fd, (void *)&a, &n)) return -errno;"
   "    return ntohs(a.ss_family == AF_INET6 ? ((struct sockaddr_in6 *)&a)->sin6_port : ((struct sockaddr_in *)&a)->sin_port);"
+  "}"
+  "static int tcp_byte_of(int fd, int peer, int i) {   /* i < 0: how many bytes the address has */"
+  "    struct sockaddr_storage a; socklen_t n = sizeof a;"
+  "    if (peer ? getpeername(fd, (void *)&a, &n) : getsockname(fd, (void *)&a, &n)) return -errno;"
+  "    int v6 = a.ss_family == AF_INET6; if (i < 0) return v6 ? 16 : 4;"
+  "    return (v6 ? ((struct sockaddr_in6 *)&a)->sin6_addr.s6_addr : (unsigned char *)&((struct sockaddr_in *)&a)->sin_addr)[i];"
   "}") (wasm ""))
 (define-host (tcp-open (host string) (port int) (server int) (reuse int)) int (c "tcp_open(host, port, server, reuse)") (wasm "-1"))
 (define-host (tcp-accept-descriptor (fd int)) int (c "tcp_accept(fd)") (wasm "-1"))
 (define-host (tcp-port-of (fd int) (peer int)) int (c "tcp_port_of(fd, peer)") (wasm "-1"))
+(define-host (tcp-byte-of (fd int) (peer int) (i int)) int (c "tcp_byte_of(fd, peer, i)") (wasm "-1"))
 (define-own-structure macro-type-socket-info (new-socket-info family port address) socket-info? (1 socket-info-family set-socket-info-family!) (2 socket-info-port-number set-socket-info-port-number!) (3 socket-info-address set-socket-info-address!))
 (define (tcp-fail code who arguments) (raise (make-gambit-exception 'os-exception 'procedure who 'arguments arguments 'message #f 'code code)))
 (define (address-and-port text default)   ; "host:port", "[host]:port" or "*"
@@ -72,7 +80,11 @@
                              (else (tcp-fail c 'read (list p)))))))))))
 (define (socket-info-of p fd peer who)
   (let ((n (if (< fd 0) -9 (tcp-port-of fd peer))))
-    (if (< n 0) (tcp-fail n who (list p)) (new-socket-info 2 n #f))))
+    (if (< n 0) (tcp-fail n who (list p))
+        (let loop ((i (- (tcp-byte-of fd peer -1) 1)) (bytes '()))
+          (if (< i 0)                     ; as Gambit: #f is the address that stands for any
+              (new-socket-info (if (= (length bytes) 16) 'INET6 'INET) n (if (every (lambda (b) (= b 0)) bytes) #f (apply bytevector bytes)))
+              (loop (- i 1) (cons (tcp-byte-of fd peer i) bytes)))))))
 (define (tcp-server-socket-info p) (socket-info-of p (source-from p) 0 'tcp-server-socket-info))
 (define (tcp-client-self-socket-info p) (socket-info-of p (source-from p) 0 'tcp-client-self-socket-info))
 (define (tcp-client-peer-socket-info p) (socket-info-of p (source-from p) 1 'tcp-client-peer-socket-info))

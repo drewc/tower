@@ -182,7 +182,7 @@
 (define (|##make-global-var| name) (hash-table-set! made-variables name #t) name)
 (define (|##global-var?| name) (or (hash-table-ref/default made-variables name #f) (guard (x (#t #f)) (evaluate name) #t)))
 (define (|##global-var-ref| name) (guard (x (#t |#!unbound|)) (evaluate name)))
-;; A foreign object is one of JavaScript (gambit-js.scm) or one of C: ffi.py makes a type of Tower for each type that a program defines, and says here how it is called.
+;; A foreign object is one of JavaScript (gambit-js.scm) or one of C: c-define-type makes a type of Tower for each type that a program defines, and says here how it is called.
 (define host-types '())                   ; (predicate . tags) of each
 (define (register-host-type! test? tags) (set! host-types (cons (cons test? tags) host-types)))
 (define (foreign? x) (or (js-foreign? x) (host-value? x) (child? x)))
@@ -290,7 +290,7 @@
   (let ((condvar (or (|##vector-ref| p 16) (|##vector-ref| p 17))))
     (if condvar (begin (|##vector-set!| p 16 #f) (|##vector-set!| p 17 #f) (close-descriptor (vector-ref condvar 1)))) (|##void|)))
 
-;; ---- Child processes for std/os/process, whose own C code calls fork_child and gets the number of the process, or a negative one for an error; ffi.py has that
+;; ---- Child processes for std/os/process, whose own C code calls fork_child and gets the number of the process, or a negative one for an error; c-lambda has that
 ;; made an object by `process-device'. The system has a file that can be read when a process has ended, so waiting for one is like waiting for input.
 (host-declare (c "#include <errno.h>" "#include <signal.h>" "#include <unistd.h>" "#include <sys/syscall.h>" "#include <sys/wait.h>"
                  "static word fork_child(void (*child)(void *), void *context) {"
