@@ -165,6 +165,12 @@ over a procedure, starting with the calls that have least behind them: 1000 oper
 If a leaf stops only for errors, interrupts and slow arithmetic, the segment behind the usual call is rare: loops and joins in it are not copied, it jumps to
 those of the hot code. That is 7% less C for the compiler, and the instructions of bench/ and bench/real are the same to 0.1% (docs/COMPILE-TIME.md).
 
+That segment also tries no leaves: it makes the next call in the usual way, and what follows is in the segment of that. Otherwise it had all that
+follows, leaves and fallbacks and all, and n calls in a row made n^2/2 of it. The same after any other leaf that has stopped, and outside loops the
+segment is rare too. In loops it keeps its copies: leaves that often stop are called there, and without them squeeze made 1% more instructions. The C of
+Gerbil's core is 4.7% smaller (164.1 to 156.4 MB), that of the compiler 2.0%, of the programs of bench/real up to 6%; instructions of bench/ and bench/real
+are at most 0.2% more, markdown 1% less.
+
 **Tests for space** are on the way of the usual call only, if the leaf has no effect and no loop; else before the leaf, since the segment starts again if the test fails.
 (A loop stops for an interrupt. If the test failed for the same interrupt, and the leaf were tried again, a loop longer than a time slice would never end.) `place-tests`
 and `check-tests` know this construction, which is written in IR: `(let r (%leaf f arg ...) (if (%stopped? r) ...))`.

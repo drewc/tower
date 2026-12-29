@@ -29,6 +29,18 @@ and in the library, but not in the compiler itself.
 the compiler are also in an earlier segment of the same procedure (25% in a small program with the library). That is on purpose, and measured: gcc compiles each copy knowing what
 has happened before (docs/PERFORMANCE.md, "Long procedures"; docs/DIRECT.md, "Leaves").
 
+## Memory
+
+gcc's memory goes with the tables of data, not with the code. For Gerbil's core (155 MB of C as a program's module, 236 parts; gcc 16.2, peak
+RSS of one process, the same at -O0 to -O2 within 15%): the part with the tables needed **3.3 GB**, the part with all top-level code 0.75 GB,
+every other one less than 0.2 GB. The compiler itself needs 1.9 GB, and keeps it while gcc runs.
+
+A word of the tables was `((word)(uintptr_t)&data0[i] + TAG_PAIR)`. For an array of a million, gcc needs for each such word 2.3 KB; for
+`(word)&data0[i] + 1` 1.6 KB, for `(word)data0 + 9` 1.4 KB, for a constant with a cast like `((word)0x25)` 0.9 KB, for a number 0.1 to
+0.4 KB, and for an address without any cast, `.p = &data0_B[9]` in a union with `const char *p`, 0.7 KB. So the tables are written like that
+(`cell` in vm.h): 1.5 GB, and at -O0 18 s of processor time instead of 22. A function declared by a type (`extern segment_type f`) needs a third
+of the memory of one declared with its parameters. Not done: the tables as `asm` (0.2 KB a word, and hardly any time, but only for ELF).
+
 ## What was tried
 
 | | gcc's time | run time |

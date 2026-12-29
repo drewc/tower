@@ -5,10 +5,7 @@ both skip interactive-test|make-test  they are about Gerbil's build
 both skip db/postgresql.*  wants a server
 both skip text/markup/djot-test  Gerbil itself does not run it
 both fail debug/heap-test  the heap of Gambit's C runtime
-C fail debug/threads-test  thread names and stack traces
 both fail ensemble/svc/sys/repl-test  Gambit's REPL
-C fail six-test  Gambit's infix syntax
-C fail net/repl-test  Gambit's REPL
 
 # In JavaScript, as in Gerbil's own src/gerbil/js/test/std.mjs, which runs them on Gambit's back end: what is left out, and what fails there, too.
 js skip (ffi|shell)\b.*  want C or processes

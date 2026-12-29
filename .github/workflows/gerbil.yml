@@ -287,10 +287,15 @@ jobs:
           path: ${{ runner.temp }}/in/std-wasm
       - name: Unpack the output
         run: mkdir -p "$GITHUB_WORKSPACE/out" && zstd -dc "$RUNNER_TEMP/in/std-wasm/std-wasm.tar.zst" | tar -C "$GITHUB_WORKSPACE/out" -xf -
+      - name: Swap, as the C compiler needs much memory
+        run: |
+          swap=$GITHUB_WORKSPACE/../swapfile
+          dd if=/dev/zero of="$swap" bs=1M count=16384 status=none && chmod 600 "$swap" && mkswap "$swap" && swapon "$swap"
+          free -h
       - name: Gerbil3, gxrun, installed and gxexec
         run: |
           out=$GITHUB_WORKSPACE/out
-          status=0; GERBIL=$GITHUB_WORKSPACE/gerbil-src STEPS=install sh tests/gerbil/bootstrap.sh "$out" > "$RUNNER_TEMP/bootstrap.log" 2>&1 || status=$?
+          status=0; JOBS=2 GERBIL=$GITHUB_WORKSPACE/gerbil-src STEPS=install sh tests/gerbil/bootstrap.sh "$out" > "$RUNNER_TEMP/bootstrap.log" 2>&1 || status=$?
           grep -E 'Gerbil|passed|FAILED|passes now' "$RUNNER_TEMP/bootstrap.log" >> "$GITHUB_STEP_SUMMARY" || true; tail -n 30 "$RUNNER_TEMP/bootstrap.log"; exit $status
       - name: Pack the output
         if: success()
@@ -319,7 +324,7 @@ jobs:
         shard: [1, 2, 3]
     container:
       image: archlinux:latest
-      options: --privileged
+      options: --privileged --init
     env:
       ENGINE: node
     steps:

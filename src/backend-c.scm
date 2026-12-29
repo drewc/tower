@@ -691,8 +691,8 @@
                                info-by-line)))
   (cdr (assv line info-by-line)))
 (define (add-debug-entry! name vars line origin)
-  (define info (word-c (origin-data origin line)))
-  (set! debug-entries (cons (list (new-named name #f) info (word-c (info-constant! (map names-in-frame vars)))) debug-entries)))
+  (define info (data-word-c (origin-data origin line)))
+  (set! debug-entries (cons (list (new-named name #f) info (data-word-c (info-constant! (map names-in-frame vars)))) debug-entries)))
 ;; Of a pack: ((name . place in the closure) ...), which `%saved-variables' in lib/debug.scm knows
 (define (names-in-frame v)
   (if (pack? v) (append-map (lambda (e) (if (eq? (cadr e) 'free) (list (cons (name-for-people (car e)) (caddr e))) '())) (pack-vars v))
@@ -918,6 +918,11 @@
 ;; returning from one of them, or from a call that is made because a leaf has met such a case (`rare-fallback?'). Then what follows a join point is not repeated there, but
 ;; jumped to. If it were, a sequence of n operations would take n^2 / 2 times the code of one.
 (define rare? #f)                        ; is the current segment rare?
+;; In a segment that is returned to from a call made because a leaf has stopped, or from a rare one, leaves are not tried. So it has no
+;; more than what comes before the next call: the rest is in the segment of that. With leaves, each has all that follows, and n calls
+;; make n^2 / 2 times the C. Such a segment is rare too, unless the call is in a loop: leaves that often stop are called there
+;; (bench/real/squeeze.scm: 1% more instructions without the copies). See `rarity' in `return-segment'.
+(define plain-calls? #f)
 ;; So would n `cond's in one body that call something: after each call, a segment goes on at a join
 ;; point. It repeats what follows, which GCC can then compile knowing what has happened before: a loop
 ;; that starts there is faster. But if the segments of a procedure have repeated many operations
@@ -958,8 +963,9 @@
         (set! inline-labels '()) (set! copies '())
         (match s
           ((name kind vars body is-rare?)
-           (set! rare? is-rare?)
-           (set! copies? (and (not is-rare?) (not count-tests?)))
+           (set! rare? (eq? is-rare? #t))     ; or 'fallback: see `plain-calls?'
+           (set! plain-calls? (and is-rare? (eq? kind 'return)))
+           (set! copies? (and (not rare?) (not count-tests?)))
            (set! this-segment name) (set! frame-again? #f) (set! polled? #f)
            (set! known-procedures '())
            (set! repeated-before (+ repeated-before (or repeated 0)))
@@ -1212,9 +1218,11 @@
 (define (emit-tail t)
   (if repeated (set! repeated (+ repeated 1)))
   (case (car t)
-    ((let) (if (not (and low-level? (becomes-expression? t)))
-               (let ((before (blame-origin! (cddddr t)))) (emit-op (cadr t) (caddr t)) (set! blamed before)))
-           (emit-tail (cadddr t)))
+    ((let) (cond ((and plain-calls? (leaf-attempt? t)) (emit-tail (caddr (cadddr t))))
+                 (else
+                  (if (not (and low-level? (becomes-expression? t)))
+                      (let ((before (blame-origin! (cddddr t)))) (emit-op (cadr t) (caddr t)) (set! blamed before)))
+                  (emit-tail (cadddr t)))))
     ((do)
      (cond ((eq? (car (cadr t)) '%blame!)  ; until the end of the segment, or of this branch
             (let ((before blamed))
@@ -1399,10 +1407,14 @@
       (let ((back (new-segment-name (string-append "r" (number->string (next-segment))))) (live (list-ref t 5)))
         (set! return-points (cons (cons t (cons left back)) return-points))
         (add-debug-entry! back live next-call-line (cdr (cdr (cddddr t))))
-        (let* ((rest (list-ref t 4)) (rare? (or (rarely-called? (caddr t)) (rare-fallback? (caddr t)))) (code (and (eq? (car rest) 'goto) (memq (cadr rest) leaf-joins) (cdr (assq (cadr rest) label-code)))))
+        (let* ((rest (list-ref t 4))
+               (rarity (cond ((or (rarely-called? (caddr t)) (rare-fallback? (caddr t))) #t)
+                             ((memq (caddr t) loop-fallbacks) 'fallback)
+                             (else (leaf-fallback? (caddr t)))))
+               (code (and (eq? (car rest) 'goto) (memq (cadr rest) leaf-joins) (cdr (assq (cadr rest) label-code)))))
           (if code                       ; the segment has what follows the join itself
-              (request-segment! back 'return (cons (and (pair? (cadr code)) (car (cadr code))) live) (cons left (cons (known-after t) (cddr code))) rare?)
-              (request-segment! back 'return (cons (cadr t) live) (cons left (cons (known-after t) rest)) rare?)))
+              (request-segment! back 'return (cons (and (pair? (cadr code)) (car (cadr code))) live) (cons left (cons (known-after t) (cddr code))) rarity)
+              (request-segment! back 'return (cons (cadr t) live) (cons left (cons (known-after t) rest)) rarity)))
         back)))
 (define (next-segment) (set! segment-count (+ segment-count 1)) segment-count)
 
@@ -1455,6 +1467,7 @@
      (set! label-code '())
      (set! inline-labels '())
      (set! rare? #f)
+     (set! plain-calls? #f)
      (set! repeated #f)
      (set! this-result result)
      (define-inline! (named-low-procedure name)
@@ -1533,6 +1546,7 @@
        (set! label-code '())
        (set! with-clauses '()) (set! clause? (table-has? clause-of label)) (set! captured-by-all (if clause? nfree 0))
        (set! rare? #f)
+       (set! plain-calls? #f)
        (set! left-to-copy (if (let ((place (car (cadddr info)))) (and place (in-library? place))) freely-copied-in-library freely-copied))
        (table-clear! join-costs)
        (table-clear! join-heaps)
@@ -1542,7 +1556,7 @@
        (forget-local-names!)
        (emit "\n\n/* " (comment-text label (cadr info)) " */\n")
        (let ((clauses (table-ref clause-entries label #f)) (before debug-entries))
-         (define (describe! e) (set! debug-entries (cons (list e (word-c this-info) "FALSE") debug-entries)))
+         (define (describe! e) (set! debug-entries (cons (list e (data-word-c this-info) "D_FALSE") debug-entries)))
          (cond (clauses (describe! (named-procedure label))
                         (emit-choice name clauses))      ; nobody calls it directly: see `lower-call'
                (else
@@ -1737,11 +1751,20 @@
                        (substring code from stop) "\n")
                  (loop (+ stop 1) (if (byte-is? (- stop 1) #\{) (+ depth 1) depth)))))))))
 
+;; The same as an initializer of a word of the static data, a `cell' of vm.h: without casts, for which GCC takes much memory.
+(define (data-word-c w)
+  (if (eq? (car w) 'pointer)
+      (string-append (cadr (assq (array-name (cadddr w))
+                                 (if (= (caddr w) 1) '((data "D_PAIR(") (info "D_IPAIR("))
+                                     '((data "D_OBJECT(") (symbols "D_SYMBOL(") (names "D_NAME(") (info "D_INFO(")))))
+                     (number->string (array-piece (cadddr w))) ", " (number->string (cadr w)) ")")
+      (let ((c (word-c w)))
+        (if (member c '("FALSE" "TRUE" "NIL" "VOID" "EOFVAL" "UNBOUND" "CLAUSES")) (string-append "D_" c) (string-append "{" c "}")))))
 (define (emit-words a)                   ; four in a line
   (let loop ((i 0))
     (when (< i (array-size a))
       (if (= (remainder i 4) 0) (emit "\n    "))
-      (emit (word-c (vector-ref (array-words a) i)) ", ")
+      (emit (data-word-c (vector-ref (array-words a) i)) ", ")
       (loop (+ i 1)))))
 
 ;; linkage: nothing for a whole program. For code that is linked to a system with the
@@ -1819,6 +1842,7 @@
       (let ((others (remove of-the-library? (table-keys (image-symbols c-image)))))
         (if (pair? others) (error "not from the source of the library, but from the compiler:" others))))
   (emit "\n")
+  (if for-module? (emit "BYTES(data, 0);\n"))     ; elsewhere PIECE_DATA says so
   (for-each (lambda (p)
               (let* ((e (named-low-procedure (cadr p))) (prototype (named-declaration e)))
                 (need! e)

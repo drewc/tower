@@ -236,7 +236,7 @@
   (let ((library? (and place (in-library? place))))
     (set! left-to-repeat (if library? leaf-repeated-in-library leaf-repeated))
     (set! left-in-loops (if library? 0 freely-repeated)))
-  (set! leaf-fallbacks '()) (set! leaf-joins '()))
+  (set! leaf-fallbacks '()) (set! loop-fallbacks '()) (set! leaf-joins '()))
 
 (define (try-leaves t loop?)             ; loop?: is it in a loop?
   (define (in t) (try-leaves t loop?))
@@ -253,6 +253,7 @@
            (let ((j (new-label 'after #f)) (r (new-var 'r)) (y (and x (new-var (var-name x)))) (f (cons 'known (cdr f))))
              (if loop? (set! left-in-loops left) (set! left-to-repeat left))
              (set! leaf-fallbacks (cons f leaf-fallbacks))
+             (if loop? (set! loop-fallbacks (cons f loop-fallbacks)))
              (set! leaf-joins (cons j leaf-joins))
              (list 'join j (if x (list x) '()) rest
                    (list 'let r (cons (if (or (leaf-facts-effect? leaf) (leaf-facts-loops? leaf)) '%leaf! '%leaf) (cons (cadr f) (append (cddr f) args)))
@@ -261,6 +262,7 @@
                                (cons 'goto (cons j (if x (list r) '()))))))))))
     (else t)))
 (define leaf-fallbacks '())              ; what the calls made when a leaf has stopped call, in this procedure: found by identity
+(define loop-fallbacks '())              ; those of leaf-fallbacks that are in a loop
 (define leaf-joins '())                  ; and the labels where both ways meet
 (define (leaf-fallback? f) (and (memq f leaf-fallbacks) #t))
 ;; Such a call that is made only for an error, an interrupt or slow arithmetic: the leaf has no other way to stop.

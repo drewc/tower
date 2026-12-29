@@ -268,7 +268,7 @@ static void ___no_release(void *p) { (void)p; }   /* foreign-release! is allowed
       ((k text)
        (with-syntax (((header ...) (ffi-header)) (code (string-append (renamed (syntax->datum #'text)) ";"))
                      (start (datum->syntax #'k (string->symbol (numbered "start " (ffi-next))))))
-         #'(begin header ... (define-host (start) void (c code)) (start)))))))
+         #'(begin header ... (define-host (start) void (c code) at-load) (start)))))))
 ;; (c-define name parameters result code): what (define name (c-lambda ...)) is.
 (define-syntax c-define
   (r7:lambda (x)
@@ -299,7 +299,9 @@ static void ___no_release(void *p) { (void)p; }   /* foreign-release! is allowed
                              (type (datum->syntax #'k (if boxed 'double 'any)))
                              (body (string-append (if boxed "double ___RESULT = 0" "word ___RESULT = VOID") ";\n" text "\nreturn ___RESULT;"))
                              ((header ...) (ffi-header)))
-                 #'(let () header ... (define-host (own . formals) type (c body)) (own argument ...))))))))))
+                 (if (= n 0)     ; asked for while the module is loaded, as constants are: 0 where there is no C
+                     #'(let () header ... (define-host (own) type (c body) at-load) (own))
+                     #'(let () header ... (define-host (own . formals) type (c body)) (own argument ...)))))))))))
 ;; What follows is another file: src/r7rs.scm puts this in front of one that has C.
 (define-syntax |##c-module|
   (r7:lambda (x)

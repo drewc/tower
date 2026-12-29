@@ -69,6 +69,10 @@ expand to the interface of Tower ([HOST.md](HOST.md)):
 
 A module with C has to be in the program when Tower makes it: `tests/gerbil/link.py library module...` prints the files that a module needs, in order.
 Everything else in the library can be loaded as Scheme at run time.
+A module with C that is loaded so instead has no C: its procedures fail when called, and the constants that it asks of C with `def-C-const` are 0, without
+a message. These are `std/encoding/zlib`, `std/net/ssl/libssl`, `authority` and `error-test-support`, `std/crypto/libcrypto`, `std/db/sqlite-driver`, and
+`std/os/error`, `file`, `fcntl`, `flock`, `inotify`, `kqueue`, `signal`, `signalfd`, `socket` and `sockopt`; the sizes of C structs of `std/ffi` are 0, too.
+So such a module must be in the program: `bootstrap.sh` puts all of them into `gerbil3` and `gxrun`, but for `std/debug/heap`, which has no constants.
 
 Sockets, pipes and files of `std/os` are Gambit's *raw devices*: descriptors that the library reads and writes by itself, and for which Gambit only waits. Here that is
 `wait-for-input`. Processes are waited for in the same way, by a `pidfd` of Linux.

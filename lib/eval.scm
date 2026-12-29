@@ -256,9 +256,12 @@
         ((eq? op '%record) (lambda (e) (apply %record (%values args e))))
         ((table-ref %added-primitives op #f) => (lambda (generator) (apply generator args)))
         ((symbol-bound? op) (%gen-global-call op args))      ; made with define-primitive: also a procedure
-        ;; C of (tower host), in a library that the compiler runs for a transformer. Constants, and what tells the back end of types, are #f.
+        ;; C of (tower host), in a library that the compiler runs for a transformer. Constants, and what tells the back end of types, are #f;
+        ;; what a module asks of C while it is loaded, with the flag `at-load', is 0.
         ((string-prefix? "%host" (symbol-name op))
-         (if (null? args) (lambda (e) #f) (lambda (e) (if (memq op '(%host-set-type %host-set-export %host-watch)) #f (error "C can be called only in the compiled program:" op)))))
+         (cond ((string-prefix? "%host-at-load:" (symbol-name op)) (lambda (e) 0))
+               ((or (memq op '(%host-set-type %host-set-export %host-watch)) (and (null? args) (not (string-prefix? "%host-call:" (symbol-name op))))) (lambda (e) #f))
+               (else (lambda (e) (error "C can be called only in the compiled program:" op)))))
         (else (error "eval-core: unknown primitive:" op))))
 
 ;;; ---------------------------------------------------------------- For debuggers

@@ -108,6 +108,9 @@ For libraries that keep a function pointer, define a procedure with a name in C:
 
 `calls-back` says that during this call C may call us. It is implied by a parameter of type `function`.
 
+`at-load` says of a call without parameters that it is made while its module is loaded, as a constant is asked for. Where there is no C compiler,
+as in what `eval` expands, it gives 0; every other call of C is an error there.
+
 ### Waiting
 
 During a host call, this processor (one of the OS threads that run green threads) does nothing else, and a
@@ -170,7 +173,7 @@ Complete programs: `examples/sort.scm`, `examples/gzip.scm`, `examples/http.scm`
 They are definitions, for the top level or a body. A *body* is `(target "text" ...)`; there may be several, for
 different targets. Without one for the current target, the program does not compile.
 
-    (define-host (name (parameter type) ...) result-type flag ... body ...)       flags: blocking calls-back
+    (define-host (name (parameter type) ...) result-type flag ... body ...)       flags: blocking calls-back at-load
     (define-host-constant name type body ...)                                     evaluated once, here
     (define-host-type name body ... [(release body ...)])                         defines name?
     (define-host-struct name body ... (field type [body ...]) ...)                make-name name? name-field set-name-field!
