@@ -37,13 +37,19 @@ jobs:
           mkdir -p logs
           git clone -q https://git.cons.io/mighty-gerbils/gerbil.git gerbil && cd gerbil && git checkout -q "$GERBIL_REV" && git log --oneline -1
       - name: Configure (Gambit is fetched by configure, at its pinned tag; march x86-64-v2 so the build runs on any runner)
-        run: cd gerbil && ./configure --enable-march=x86-64-v2 > "$GITHUB_WORKSPACE/logs/configure.log" 2>&1; s=$?; tail -n 5 "$GITHUB_WORKSPACE/logs/configure.log"; exit $s
+        run: |
+          cd gerbil
+          # configure passes --enable-targets= (none) to Gambit, which then has no JavaScript runtime (_gambit.js); Gambit's own
+          # default is js, and upstream's JavaScript notes say configure --enable-targets=js. So the one line is set to js here.
+          grep -q '^readonly gerbil_targets=""$' configure && sed -i 's/^readonly gerbil_targets=""$/readonly gerbil_targets="js"/' configure
+          grep -n '^readonly gerbil_targets' configure
+          ./configure --enable-march=x86-64-v2 > "$GITHUB_WORKSPACE/logs/configure.log" 2>&1; s=$?; tail -n 5 "$GITHUB_WORKSPACE/logs/configure.log"; exit $s
       - name: Check the Gambit that configure fetched
         run: cd gerbil/src/gambit && git rev-parse HEAD && git remote -v | head -1
       - name: Build Gerbil and Gambit natively (make)
         run: cd gerbil && GERBIL_BUILD_CORES=4 make > "$GITHUB_WORKSPACE/logs/make.log" 2>&1; s=$?; tail -n 5 "$GITHUB_WORKSPACE/logs/make.log"; exit $s
       - name: Does the Gambit of this build have the JavaScript target
-        run: cd gerbil && echo '(display 1)' > "$RUNNER_TEMP/p.scm" && ./run.sh gsc -target js -c -o "$RUNNER_TEMP/p.js" "$RUNNER_TEMP/p.scm" && echo JS-TARGET-OK
+        run: cd gerbil && echo '(display 1)' > "$RUNNER_TEMP/p.scm" && ./run.sh gsc -target js -c -o "$RUNNER_TEMP/p.js" "$RUNNER_TEMP/p.scm" && ls -l build/lib/_gambit.js && echo JS-TARGET-OK
       - name: Pack the native build (no .git)
         run: tar --exclude=gerbil/.git --exclude=gerbil/src/gambit/.git -C "$GITHUB_WORKSPACE" -cf - gerbil | zstd -T0 -3 -q -o "$RUNNER_TEMP/native.tar.zst" && ls -l "$RUNNER_TEMP/native.tar.zst"
       - uses: actions/upload-artifact@v4
