@@ -168,7 +168,7 @@ def program(names, header):
       ((>= i hi))
     (let* ((k (quotient i %d))
            (idx (wrong-indices (remainder i %d) k)))
-      (write-string (string-append (number->string i) " " (number->string k)
+      (write-string (string-append "@W " (number->string i) " " (number->string k)
                                    (apply string-append (map (lambda (x) (string-append " " (number->string x))) idx))
                                    "\\n")
                     wrong-out)
@@ -176,7 +176,7 @@ def program(names, header):
       (guard (e (#t #f))
         (parameterize ((current-output-port (open-output-string)) (current-input-port (open-input-string "")))
           (apply (vector-ref wrong-procs k) (map wrong-val idx))))))
-  (write-string "done\\n" wrong-out)
+  (write-string "@W done\\n" wrong-out)
   (flush-output-port wrong-out))
 (wrong-run (string->number (get-environment-variable "WRONG_LO")) (string->number (get-environment-variable "WRONG_HI")))
 """ % (header, cases, " ".join(names), PER_PROC, PER_PROC)
@@ -238,10 +238,14 @@ def run_shard(lo, hi, binary, wasm, names):
             buf += chunk
             lines = buf.split(b"\n")
             buf = lines.pop()
-            for ln in lines:
+            for ln in lines:                       # a call may print to stdout too: only the marked lines count
+                at = ln.find(b"@W ")
+                if at < 0:
+                    continue
+                ln = ln[at + 3:].rstrip(b"\r")
                 if ln == b"done":
                     done = True
-                elif ln:
+                else:
                     last, last_line = int(ln.split()[0]), ln.decode()
                     announced += 1
             if done:
