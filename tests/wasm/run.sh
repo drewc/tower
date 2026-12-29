@@ -147,6 +147,9 @@ for engine; do
     if build/tower-compiler tests/wasm/js-events.scm --library lib/ --wasm -o "$tmp/events.wasm" && { timeout 60 node --expose-gc "$loader" "$tmp/events.wasm" 2>&1; echo "status $?"; } | same tests/wasm/js-events.out
     then echo "tests/wasm/js-events.scm, node: ok"; else echo "tests/wasm/js-events.scm, node: FAILED"; : >"$tmp/failed"; fi
 done
+# Threads that events start, with a heartbeat of the program's own
+if build/tower-compiler tests/wasm/heartbeat.scm --library lib/ --wasm -o "$tmp/heartbeat.wasm" && { timeout 60 node runtime/wasm/tower.js "$tmp/heartbeat.wasm" 2>&1; echo "status $?"; } | same tests/wasm/heartbeat.out
+then echo "tests/wasm/heartbeat.scm, node: ok"; else echo "tests/wasm/heartbeat.scm, node: FAILED"; : >"$tmp/failed"; fi
 # cond-expand (compilation-target ...): one program, both targets
 for engine; do
     [ "$engine" = node ] || continue

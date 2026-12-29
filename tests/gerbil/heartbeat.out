@@ -1,0 +1,30 @@
+usual
+  take turns: yes
+  wakes while others give way: yes
+  wakes before the others are through: yes
+  a timeout comes at once
+  called: no
+void
+  take turns: (a b)
+  wakes while others give way: no
+  wakes before the others are through: no
+  a timeout waits until the other is through
+  called: no
+one that counts
+  take turns: (a b)
+  wakes while others give way: no
+  wakes before the others are through: no
+  a timeout waits until the other is through
+  called: yes
+one that counts and calls the usual one
+  take turns: yes
+  wakes while others give way: yes
+  wakes before the others are through: yes
+  a timeout comes at once
+  called: yes
+the usual one again
+  take turns: yes
+  wakes while others give way: yes
+  wakes before the others are through: yes
+  a timeout comes at once
+  called: no

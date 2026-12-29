@@ -446,6 +446,11 @@ int cancel_sleep(word thread)
 ** interrupted after a time slice if others wait, and at the next tick if one of them is WOKEN.
 */
 static unsigned ticks;
+/* #f, or a procedure that is called instead of switching (%gambit-heartbeat!): Gambit's ##thread-heartbeat!, when a program sets it. Then
+** sleepers and files are looked at only when no thread is ready. */
+static word gambit_beat = FALSE;
+static unsigned beat_at;                                /* the tick of the last beat: a beat does not wait for one thread's turn to be long */
+#define OWN_BEAT() UNLIKELY(__atomic_load_n(&gambit_beat, __ATOMIC_RELAXED) != FALSE)
 #ifdef REPLAY                                           /* there is no ticker, and time may not decide */
 # define NOW(P)  ((P)->turn / 16)
 #else
@@ -672,7 +677,9 @@ static __attribute__((noinline)) word own_thread(struct processor *P)
     int some_shared = __atomic_load_n(&shared_count, __ATOMIC_ACQUIRE) > 0, first = now != P->now;
     word thread = 0;
 
-    wake_sleepers();
+    if (!OWN_BEAT() || !(occupied(woken) || occupied(fresh) || some_shared || P->ready_first || __atomic_load_n(&P->ready, __ATOMIC_RELAXED)
+                         || __atomic_load_n(&heap_count, __ATOMIC_RELAXED)))
+        wake_sleepers();
     P->interrupted = 0;
     if (RANKED()) {
 #ifdef REPLAY
@@ -873,7 +880,7 @@ static void tell_somebody(unsigned now)
         if (gives_way(P) && (!longest || now - __atomic_load_n(&P->since, __ATOMIC_RELAXED) > now - __atomic_load_n(&longest->since, __ATOMIC_RELAXED)))
             longest = P;
     }
-    if (longest) take_away(longest);
+    if (longest && !OWN_BEAT()) take_away(longest);     /* with another heartbeat, a sleeper waits until no thread is ready */
 }
 
 /* Once in each tick. `waits': does P get a sleeper or a file to look after, if its thread does not stop by itself? */
@@ -884,7 +891,9 @@ static void look_at(struct processor *P, unsigned now, int waits)
     size_t head = __atomic_load_n(&woken->head, __ATOMIC_RELAXED);
     int some_woken = occupied(woken), stuck = some_woken && head == seen[P->id], some_ready = __atomic_load_n(&P->ready, __ATOMIC_RELAXED) != NULL;
     seen[P->id] = head;
-    if (RANKED()) {
+    if (OWN_BEAT()) {                                   /* once in a time slice, whether or not others wait */
+        if (now - __atomic_load_n(&beat_at, __ATOMIC_RELAXED) >= SLICE) take_away(P);
+    } else if (RANKED()) {
         double rank, boosted, theirs;
         __atomic_load(&P->rank, &rank, __ATOMIC_RELAXED), __atomic_load(&P->boosted, &boosted, __ATOMIC_RELAXED);
         __atomic_load(&highest, &theirs, __ATOMIC_RELAXED);
@@ -971,6 +980,7 @@ static void visit_threads(void (*visit)(word *))
     for (size_t i = 0; i < shared_count; i++) visit(&SHARED(i).thread);
     for (size_t i = 0; i < heap_count; i++) visit(&heap[i].thread);
     for (int i = 0; i < processor_count; i++) if (processors[i]->chosen) visit(&processors[i]->chosen);
+    visit(&gambit_beat);
     for (size_t i = 0; i < sleeper_count; i++) visit(&sleepers[i].thread);
 }
 
@@ -1179,6 +1189,12 @@ SEGMENT(rt_readyX)
 SEGMENT(rt_yield)
 {
     if (!queues) RETURN(VOID);
+    if (vm.interrupted && OWN_BEAT()) {                 /* the end of a time slice, and the program has its own way */
+        word beat = __atomic_load_n(&gambit_beat, __ATOMIC_RELAXED);
+        vm.interrupted = 0;
+        __atomic_store_n(&beat_at, NOW(&vm), __ATOMIC_RELAXED);
+        JUMP0(ENTRY_OF(beat, 0), beat);
+    }
     POLL(rt_yield, 0);
     STEP(rt_yield, 0, STEP_SUSPEND, vm.thread, 1, FALSE);
     SAVE_THREAD();
@@ -1197,6 +1213,23 @@ SEGMENT(rt_yield)
         wake_somebody();                                /* only another processor can be idle, and not know yet */
     }
     FORWARD(rt_schedule);
+}
+
+SEGMENT(rt_gambit_heartbeatX)
+{
+    start_scheduler();                                  /* which makes the procedure a root of the collector */
+    __atomic_store_n(&gambit_beat, a1, __ATOMIC_RELAXED);
+    RETURN(VOID);
+}
+
+/* (%gambit-beat): what the usual heartbeat does, for a program that calls it from its own */
+SEGMENT(rt_gambit_beat)
+{
+    if (!queues) RETURN(VOID);
+    wake_sleepers();
+    poll_now();
+    vm.interrupted = 0;
+    FORWARD(rt_yield);
 }
 
 /* (%sleep-until thread nanoseconds): puts a suspended thread to sleep. */

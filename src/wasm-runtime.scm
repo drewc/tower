@@ -48,7 +48,7 @@
     (path_filestat_get . "iiiii>i") (path_readlink . "iiiiii>i") (fd_readdir . "iiiLi>i")))
 
 ;; The last three get their values when all else is known.
-(define wasm-root-globals '(dynamic thread))
+(define wasm-root-globals '(dynamic thread gambit-beat))
 ;; Tables of the scheduler, which grow: [address][bytes][number of the first entry][how many]. The threads in the first two are ready.
 (define wasm-woken 2048)                      ; a ring of threads: something they waited for has happened
 (define wasm-others 2064)                     ; a ring of threads: new ones, and those that others have interrupted
@@ -71,7 +71,7 @@
 (define wasm-thread-resume-field 2) (define wasm-thread-pending-field 8) (define wasm-thread-waits-field 9) (define wasm-thread-more-field 10)
 (define wasm-self-base-field 5) (define wasm-self-rank-field 6) (define wasm-self-lent-field 9) (define wasm-mutex-state-field 2)
 (define (wasm-runtime-globals data-end symbols symbol-count descriptions code-table code-count)
-  `((argc i 0) (who L 5) (high i 0) (dynamic L #x25) (thread L 5) (open-end L #x95)
+  `((argc i 0) (who L 5) (high i 0) (dynamic L #x25) (thread L 5) (gambit-beat L 5) (gambit-beat-at L 0) (open-end L #x95)
     (limit i ,wasm-reserve) (quiet i 0) (alarms i 0) (leaving i 0) (since L 0) (turns i 0) (polls i 0) (ranked i 0) (here i 0) (root i 0) (wish i 0) (kept i 0)            ; threads
     (space i 0) (spare i 0) (size i ,wasm-first-space) (wanted i 0) (collections i 0)
     (table i 0) (slots i 0) (known-symbols i 0) (free-place i 0) (free-place-end i 0)      ; symbols
@@ -245,6 +245,14 @@
        (set now (call $now))
        (if (i64.eqz (global.get since)) ((global.set since now)))
        (set now (i64.sub now (global.get since)))
+       ;; A program may have a heartbeat of its own (%gambit-heartbeat!): then that is called once in a slice, and nobody is woken or switched.
+       (if (i64.ne (global.get gambit-beat) (l 5))
+           ((if (i64.ge_s (i64.sub (call $now) (global.get gambit-beat-at)) (l ,wasm-slice))       ; since the last beat, not in this turn
+                ((global.set gambit-beat-at (call $now))
+                 (set f (global.get gambit-beat))
+                 (global.set argc (i 0))
+                 (return_call $enter sp hp f)))
+            ,(wasm-return-word '(l #x35))))
        (if (i64.ge_s now (l ,wasm-short-slice))
            ((call $look-around)
             ;; A thread that is alone in being ready, too: only $schedule lets JavaScript have its turn
@@ -926,6 +934,16 @@
        ,(wasm-space-for '(i 0))
        (if (i64.eq (global.get thread) (l 5)) (,(wasm-return-word '(l #x35))))
        ,@(if (null? js-functions) '() `((if (i32.or (global.get depth) (global.get inside)) (,(wasm-return-word '(l #x35))))))
+       (if (i64.eq (global.get gambit-beat) (l 5)) ((call $look-around)))
+       (if (i32.eqz (i32.or ,(wasm-table-count-of wasm-woken) ,(wasm-table-count-of wasm-others))) (,(wasm-return-word '(l #x35))))
+       (call $save-thread sp)
+       (call $add (i ,wasm-others) (global.get thread))
+       (return_call $schedule hp))
+     (procedure (%gambit-heartbeat! f) () (global.set gambit-beat f) ,(wasm-return-word '(l #x35)))
+     (procedure (%gambit-beat) ()                          ; what the usual heartbeat does, for a program that calls it from its own
+       ,(wasm-space-for '(i 0))
+       (if (i64.eq (global.get thread) (l 5)) (,(wasm-return-word '(l #x35))))
+       ,@(if (null? js-functions) '() `((if (i32.or (global.get depth) (global.get inside)) (,(wasm-return-word '(l #x35))))))
        (call $look-around)
        (if (i32.eqz (i32.or ,(wasm-table-count-of wasm-woken) ,(wasm-table-count-of wasm-others))) (,(wasm-return-word '(l #x35))))
        (call $save-thread sp)
@@ -942,9 +960,11 @@
        ;; is on the stack of the engine but _start, and all that we shall need is in globals. Then it calls _resume.
        (block found (loop again
          (if (global.get wish) ((global.set wish (i 0)) (global.set kept hp) (i32.store 0 (i ,wasm-left) (i 1)) (return)))
-         (call $wake-sleepers)
-         (global.set polls (i32.add (global.get polls) (i 1)))
-         (if (i32.eqz (i32.and (global.get polls) (i 63))) ((if ,(wasm-table-count-of wasm-waiters) ((call $poll (l 0))))))
+         ;; With a heartbeat of the program's own, sleepers and files are looked at only when no thread is ready, as in Gambit
+         (if (i32.or (i64.eq (global.get gambit-beat) (l 5)) (i32.eqz (i32.or ,(wasm-table-count-of wasm-woken) ,(wasm-table-count-of wasm-others))))
+             ((call $wake-sleepers)
+              (global.set polls (i32.add (global.get polls) (i 1)))
+              (if (i32.eqz (i32.and (global.get polls) (i 63))) ((if ,(wasm-table-count-of wasm-waiters) ((call $poll (l 0))))))))
          (set t (call $pick))
          (if (i64.ne t (l 0)) ((br found)))
          (if (i32.eqz (i32.or ,(wasm-table-count-of wasm-sleepers) ,(wasm-table-count-of wasm-waiters)))

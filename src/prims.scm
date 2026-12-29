@@ -114,7 +114,7 @@
 (define runtime-procedures
   '((make-vector 2) (make-f64vector 2) (%make-record 2) (make-string 2) (substring 3) (%string-append 2) (%short-subtext 3) (%short-append 3) (%make-digits 1) (%new-digits 1)
     (string->symbol 1) (%interned-symbol 1) (%substring->symbol 3) (make-symbol 1) (apply 2) (call/cc 1) (%call/cc-or 2) (%exit-to 2) (%call-at 2)
-    (%suspend 1) (%schedule 0) (%poke 1) (%ready! 1) (%yield 0) (%sleep-until 2) (%cancel-sleep 1) (%wait-for-fd 4) (%cancel-wait-for-fd 2) (%core-count 0)
+    (%suspend 1) (%schedule 0) (%poke 1) (%ready! 1) (%yield 0) (%gambit-heartbeat! 1) (%gambit-beat 0) (%sleep-until 2) (%cancel-sleep 1) (%wait-for-fd 4) (%cancel-wait-for-fd 2) (%core-count 0)
     (%read 4) (%write 4) (%open 2) (%close 1) (%error-text 1) (%exit 1) (%clock 0) (%terminal? 1) (%edit-terminal 2)
     (%stack-frame 2) (%closure-parts 1)
     (%load-module 1) (%run-command 1) (%temporary-directory 1) (%remove-directory 1) (command-line 0) (%on-signal 2) (%replay 3)

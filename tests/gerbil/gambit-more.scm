@@ -182,18 +182,31 @@
 (define heartbeat .01)                    ; how often Gambit lets another thread run, 0 for never: Tower has its own way
 (define (|##get-heartbeat-interval!| v i) (f64vector-set! v i heartbeat))
 (define (|##set-heartbeat-interval!| x) (set! heartbeat (if (negative? x) 0. x)))
+
+;; What Gambit calls at each beat, by name. The usual one is the scheduler of Tower. If a program sets another (the ECM's app sets void, so
+;; that threads take turns only where one waits), that is called instead, and nobody wakes or switches while a thread is ready: as in
+;; Gambit for JavaScript, whose compiled code finds the procedure by its name. Native Gambit keeps the first one.
+(define (|##thread-heartbeat!|) (%gambit-beat))
+(define current-heartbeat |##thread-heartbeat!|)
+(define (set-heartbeat! f)
+  (set! current-heartbeat f)
+  (%gambit-heartbeat! (if (eq? f |##thread-heartbeat!|) #f f)))
 (define (|##os-err-code->string| n) (err-code->string n))
 (define (|##port-name-set!| port f) #f)
 (define (|##tty-mode-set!| port . l) #f)
 ;; A global variable is its symbol. One can be there without a value, if somebody has made it: then ##global-var? is true, and ##global-var-ref gives #!unbound.
 (define made-variables (make-hash-table eq?))
 (define (|##make-global-var| name) (hash-table-set! made-variables name #t) name)
+(hash-table-set! made-variables '|##thread-heartbeat!| #t)
+(define (|##global-var-set!| name value)
+  (if (eq? name '|##thread-heartbeat!|) (set-heartbeat! value) (evaluate (list 'define name (list 'quote value))))
+  (|##void|))
 ;; With --no-eval there is nothing to look a name up in: whoever asks gets the error of eval.
 (cond-expand
   (no-eval (define (|##global-var?| name) (or (hash-table-ref/default made-variables name #f) (begin (evaluate name) #t)))
-           (define (|##global-var-ref| name) (evaluate name)))
+           (define (|##global-var-ref| name) (if (eq? name '|##thread-heartbeat!|) current-heartbeat (evaluate name))))
   (else (define (|##global-var?| name) (or (hash-table-ref/default made-variables name #f) (guard (x (#t #f)) (evaluate name) #t)))
-        (define (|##global-var-ref| name) (guard (x (#t |#!unbound|)) (evaluate name)))))
+        (define (|##global-var-ref| name) (if (eq? name '|##thread-heartbeat!|) current-heartbeat (guard (x (#t |#!unbound|)) (evaluate name))))))
 ;; A foreign object is one of JavaScript (gambit-js.scm) or one of C: c-define-type makes a type of Tower for each type that a program defines, and says here how it is called.
 (define host-types '())                   ; (predicate . tags) of each
 (define (register-host-type! test? tags) (set! host-types (cons (cons test? tags) host-types)))
