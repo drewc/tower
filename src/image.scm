@@ -74,7 +74,7 @@
                         (bitwise-or (shift-left (bitwise-and (char->integer d) #xFFFFFF) 8) #x85)))
         ((%special? d) (raw 0 (bitwise-or (shift-left (%special-number d) 8) #xA5)))
         ((flonum? d) (flonum-word img d))
-        ((symbol? d) (image-symbol! img d))
+        ((symbol? d) (if image-names-later? (table-set! image-mentioned d #t)) (image-symbol! img d))
         ((string? d) (image-string! img d))
         ((or (bignum? d) (ratio? d)) (image-number! img d))
         ((%flcomplex? d) (image-object! (image-names img) 21 (map (lambda (x) (raw (flonum-high x) (flonum-low x))) (list (%flreal d) (%flimag d)))))
@@ -115,6 +115,11 @@
 
 ;; [header][value][name][hash]. The value is a procedure's closure if the name is one of `statics', but only in
 ;; a module: elsewhere it is stored when the program starts, see `bind-variable!' in backend-c.scm.
+;; WebAssembly with --no-eval: a symbol that only stands for a global variable needs no name, as nothing can ask
+;; for it by one. Who names a symbol as a value is noted, and names are given at the end (see backend-wasm.scm).
+(define image-names-later? #f)
+(define image-mentioned (make-table))
+(define image-unnamed '())              ; ((symbol array . start) ...), the symbols that wait for their name
 (define (image-symbol! img s)
   (or (table-ref (image-symbols img) s #f)
       (let* ((a (image-symbols-array img)) (start (array-allocate! a 4)) (result (pointer-to a start 2)))
@@ -124,7 +129,9 @@
         (array-put! a (+ start 1)
                     (let ((label (and (eq? a (image-data img)) (table-ref (image-statics img) s #f))))
                       (if label (image-closure! img label) unbound-word)))
-        (array-put! a (+ start 2) (image-string! img (symbol-name s)))
+        (array-put! a (+ start 2) (if image-names-later?
+                                      (begin (set! image-unnamed (cons (cons* s a start) image-unnamed)) (fixnum-word 0))
+                                      (image-string! img (symbol-name s))))
         (array-put! a (+ start 3) (fixnum-word (symbol-hash s)))
         result)))
 

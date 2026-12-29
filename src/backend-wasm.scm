@@ -138,6 +138,18 @@
     (('other-code label) (let ((n (wasm-slot-of (wasm-general-function label)))) (wasm-code-word `(l (fix ,n)) (* 8 n))))))
 ;; The word of a slot, as frames have it.
 (define (wasm-frame-word f) (wasm-code-word `(l ,(+ 4 (* 8 (wasm-slot-of f)))) (+ 4 (* 8 (wasm-slot-of f)))))
+;; Under --no-eval, a global variable that the program assigns and that it names in no other way needs no name (see image-names-later? in
+;; image.scm). One that it never assigns keeps it, for the message that says it is unbound.
+(define wasm-assigned (make-table))
+(define (wasm-nameless? s) (and image-names-later? (table-ref wasm-assigned s #f) (not (table-ref image-mentioned s #f))))
+(define (wasm-name-symbols!)
+  (for-each (lambda (u)
+              (array-put! (cadr u) (+ (cddr u) 2)
+                          (image-string! c-image (if (wasm-nameless? (car u))
+                                                     "(a name that --no-eval left out)"
+                                                     (symbol->string (car u))))))
+            image-unnamed)
+  (set! image-unnamed '()))
 (define (wasm-constant-tree d)
   (cond ((fixnum? d) (if low-level? `(l ,d) `(l (fix ,d))))
         (else (wasm-word-tree (shared-constant d)))))
@@ -600,7 +612,7 @@
                (wasm-out! `(if (i64.eq ,w (l #x55)) ,(wasm-collected (lambda () (wasm-emit-trap (wasm-constant-tree 'unbound) (wasm-constant-tree (car args)) '(l 5))))))
                (wasm-store-result! x 'w w)))
             ((%note-caller!) (wasm-set-local! wasm-sp `(call $note-caller ,wasm-sp ,(wasm-word-of (car args)))))
-            ((set-global!) (let ((w (wasm-word-of (cadr args)))) (wasm-out! `(i64.store 0 ,(wasm-global-place (car args)) ,w))))
+            ((set-global!) (table-set! wasm-assigned (car args) #t) (let ((w (wasm-word-of (cadr args)))) (wasm-out! `(i64.store 0 ,(wasm-global-place (car args)) ,w))))
             (else (wasm-out! (wasm-missing (string-append "the operation " (symbol->string op)))))))))))
 
 (define (wasm-emit-condition s)               ; -> i32
@@ -857,6 +869,8 @@
   (set! c-image (new-image (cadr program) #t))             ; one array for all but descriptions
   (set! array-of-closures (image-data c-image))
   (forget-inlined!)
+  (set! image-names-later? (and no-eval? (not wasm-with-modules?) (not wasm-side-module) (not (wasm-splitting?))))
+  (set! image-mentioned (make-table)) (set! image-unnamed '()) (set! wasm-assigned (make-table))
   (set! wasm-info (new-array 'info 0)) (set! wasm-debug-entries '()) (set! wasm-descriptions (make-table)) (set! wasm-restarts (make-table))
   (set! wasm-frame-name-words (make-table))
   (set! wasm-no-names (wasm-among-descriptions (lambda () (info-constant! '()))))
@@ -894,7 +908,7 @@
             (filter low? all))
   (set! wasm-function-named (lambda (name) (if (pair? name) (wasm-entry-function (cadr name)) (wasm-runtime-function name))))
   (for-each wasm-write-procedure! procs)
-  (for-each (lambda (s) (image-symbol! c-image (car s))) (cadr program))      ; a program may ask for these by a name that it computes
+  (for-each (lambda (s) (image-constant! c-image (image-data c-image) (car s))) (cadr program))      ; a program may ask for these by a name that it computes
   (if wasm-side-module (wasm-finish-side-module! port)
   (let ((start (wasm-runtime-function '_start)) (resume (wasm-runtime-function '_resume))
         (back (and (pair? js-signatures) (wasm-runtime-function '_back))))
@@ -914,7 +928,7 @@
                                             (lambda (f) (or (table-ref wasm-named (string->symbol (wasm-function-name f)) #f)
                                                             (string-prefix? "retry " (wasm-function-name f)) (string-prefix? "restart " (wasm-function-name f)))))))
                       #f))
-           (array (image-data c-image)) (symbols (map cdr (table->list (image-symbols c-image)))) (data (wasm-new-bytes)))
+           (array (image-data c-image)) (data (wasm-new-bytes)))
       ;; Closures in the data can be the only ones to mention a function; so words are made until there is nothing new.
       (define (words)
         (for-each (lambda (s) (array-put! (cadddr s) (+ (cadr s) 3) (fixnum-word 0)))      ; the hashes: see $adopt-symbol
@@ -923,11 +937,14 @@
       (define trees
         (let again ()
           (let ((size (array-size array)) (l (words)))
-            (if (and (null? wasm-todo) (= size (array-size array))) l
+            (if (and (null? wasm-todo) (= size (array-size array)))
+              (if (null? image-unnamed) l (begin (wasm-name-symbols!) (again)))
                 (begin
                   (let loop () (when (pair? wasm-todo) (let ((write! (car wasm-todo))) (set! wasm-todo (cdr wasm-todo)) (write!) (loop))))
                   (again))))))
-      (define all-symbols (map cdr (table->list (image-symbols c-image))))
+      (define all-symbols              ; those of the table: without a name, nobody looks for one
+        (map cdr (filter (lambda (s) (not (wasm-nameless? (car s))))
+                         (table->list (image-symbols c-image)))))
       (define (put-tree! t)
         (match (cadr t)
           (('raw high low) (wasm-put-word! data high low))
