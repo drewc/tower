@@ -74,10 +74,11 @@ std() {                                 # gerbil, output. A process for 50 modul
         xargs -n 50 sh -c 'MODULES="$*" exec "$0" tower-std.ss' "$1" < "$tmp/order") > "$tmp/log" 2>&1 || fail "$1, the library" "$tmp/log"
 }
 more= with= before= start=start
+. "$here/timed.sh"
 
 step_gerbil() {                         # gerbil1, output1, gerbil2, output2: the fixed point
-    make_gerbil gerbil1 "$GERBIL/src/bootstrap"
-    build "$tmp/gerbil1" "$GERBIL/src/bootstrap" "$tmp/output1"
+    timed make1 make_gerbil gerbil1 "$GERBIL/src/bootstrap"
+    timed generate1 build "$tmp/gerbil1" "$GERBIL/src/bootstrap" "$tmp/output1"
     files=$(find "$tmp/output1/lib" -type f | wc -l)
     gambit=$GERBIL/build/lib/gerbil/compiler/driver~0.scm
     if [ -f "$gambit" ] && [ -n "$(find "$GERBIL/src/gerbil/runtime" "$GERBIL/src/gerbil/expander" "$GERBIL/src/gerbil/compiler" -name '*.ss' -newer "$gambit" | head -n 1)" ]; then
@@ -86,8 +87,8 @@ step_gerbil() {                         # gerbil1, output1, gerbil2, output2: th
         python3 -I "$here/same.py" -common "$GERBIL/build/lib" "$tmp/output1/lib" > "$tmp/log" || fail "other output than with Gambit" "$tmp/log"
         echo "Bootstrap of Gerbil: the same $files files as with Gambit"
     fi
-    make_gerbil gerbil2 "$tmp/output1/lib"
-    build "$tmp/gerbil2" "$tmp/output1/lib" "$tmp/output2"
+    timed make2 make_gerbil gerbil2 "$tmp/output1/lib"
+    timed generate2 build "$tmp/gerbil2" "$tmp/output1/lib" "$tmp/output2"
     diff -r "$tmp/output1/lib" "$tmp/output2/lib" > "$tmp/log" || fail "the second output is not the first one" "$tmp/log"
     echo "Bootstrap of Gerbil: ok, a fixed point: $files files"
 }
@@ -95,8 +96,8 @@ step_gerbil() {                         # gerbil1, output1, gerbil2, output2: th
 step_wasm() {                           # gerbil1 in ENGINE makes the same output1
     [ -n "$ENGINE" ] || fail "wasm needs ENGINE"
     files=$(find "$tmp/output1/lib" -type f | wc -l)
-    make_wasm gerbil1
-    build "$tmp/gerbil1-wasm" "$GERBIL/src/bootstrap" "$tmp/output-wasm"
+    timed make-wasm make_wasm gerbil1
+    timed generate-wasm build "$tmp/gerbil1-wasm" "$GERBIL/src/bootstrap" "$tmp/output-wasm"
     diff -r "$tmp/output1/lib" "$tmp/output-wasm/lib" > "$tmp/log" || fail "other output in WebAssembly" "$tmp/log"
     echo "Bootstrap of Gerbil: the same $files files in WebAssembly, $ENGINE"
 }
