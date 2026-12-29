@@ -20,4 +20,4 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { pattern: "gerbil-*", merge-multiple: true, path: in, run-id: 52461994790, github-token: "${{ github.token }}" }
-      - run: for f in in/*.zst; do zstd -dc $f | tar -xf - || exit 1; done; rm -r in; grep -m1 "model name" /proc/cpuinfo; bash split.sh res 5 plain=gerbil-plain gen=gerbil-gen; cat res/commands
+      - run: for f in in/*.zst; do zstd -dc $f | tar -xf - || exit 1; done; rm -r in; grep -m1 "model name" /proc/cpuinfo; bash split.sh res 5 "plain=$PWD/gerbil-plain" "gen=$PWD/gerbil-gen"; cat res/commands

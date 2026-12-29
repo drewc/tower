@@ -1,7 +1,6 @@
 #!/bin/bash
 # split.sh OUT N NAME=GERBIL-DIRECTORY ...: what a module of Gerbil costs in gsc -c, and in gcc on that C, for each Gambit; N samples, in turns
 out=$1 n=$2; shift 2; mkdir -p "$out"; out=$(realpath "$out"); w=$(mktemp -d)
-for g; do d=$(realpath "${g#*=}"); eval "$(echo "D_${g%%=*}")=\$d"; done
 first=${1#*=}; first=$(realpath "$first")
 for f in gerbil/compiler/optimize-call~0 gerbil/runtime/table~0; do s=$(find "$first/src" "$first/bootstrap" -path "*$f.scm" 2>/dev/null | head -1); [ -n "$s" ] || { echo "no $f"; exit 1; }; cp "$s" "$w"; done
 for k in $(seq "$n"); do for g; do
