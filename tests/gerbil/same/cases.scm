@@ -639,3 +639,5 @@
 (write 1 5)
 (display "a" 5)
 (tty? 5)
+(table-ref (let ((t (make-table size: (##absent-object) test: eq? hash: (##absent-object) weak-keys: (##absent-object)))) (table-set! t 'a 1) t) 'a #f)
+(table-ref (make-table init: (##absent-object)) 'a 'none)

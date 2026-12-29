@@ -316,7 +316,11 @@
                  (if (not (if (eq? name size:) (and (number? x) (exact? x) (integer? x)) (real? x))) (raise-type-error (if (eq? name size:) 'EXACT-INTEGER 'REAL) 'make-table options 2)))
                 (else (raise (make-gambit-exception 'unknown-keyword-argument-exception 'procedure 'make-table 'arguments options))))
           (loop (cddr l) (+ i 2))))))
-(define (make-table . options) (check-options options) (new-table (table-by options) options))
+(define (options-given options)                  ; an option that is #!absent is not given: so do procedures that pass theirs on, as Gerbil's
+  (cond ((not (and (pair? options) (pair? (cdr options)))) options)
+        ((eq? (cadr options) absent) (options-given (cddr options)))
+        (else (cons (car options) (cons (cadr options) (options-given (cddr options)))))))
+(define (make-table . all) (let ((options (options-given all))) (check-options options) (new-table (table-by options) options)))
 (define (table-by options)
   (let ((test (option test: options r7:equal?)) (hash (option hash: options #f)))
     (if (not (procedure? test)) (raise-type-error 'PROCEDURE 'make-table options 2))

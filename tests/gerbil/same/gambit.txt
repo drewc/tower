@@ -3525,3 +3525,5 @@ c1 => #<cell #N a: 7 b: 2>
 (write 1 5) => exception: (Argument 2) Object OUTPUT PORT expected | (write 1 5)
 (display "a" 5) => exception: (Argument 2) Character OUTPUT PORT expected | (display "a" 5)
 (tty? 5) => #f
+(table-ref (let ((t (make-table size: (##absent-object) test: eq? hash: (##absent-object) weak-keys: (##absent-object)))) (table-set! t 'a 1) t) 'a #f) => 1
+(table-ref (make-table init: (##absent-object)) 'a 'none) => none
