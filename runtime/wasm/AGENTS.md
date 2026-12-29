@@ -402,7 +402,9 @@ What we learned here:
 
 `(%javascript request buffers)` for libraries ([docs/BACKENDS.md](../../docs/BACKENDS.md#webassembly)). A request is a string: code to compile, a function to call, arguments. The encoding has one letter for each kind of value; the loader decodes, calls, encodes the answer.
 
-**Copy, do not share.** Values are written as bytes and read again. An object of JavaScript stays there, in a `Map`, and Scheme has its number. This is slow for many small calls and simple, and the collector may move things as it likes. `buffers` is the exception: bytes in our memory, changed in place, valid only during the call.
+**Copy, do not share.** Values are written as bytes and read again. An object of JavaScript stays there, in a `Map`, and Scheme has its number. This is slow for many small calls and simple, and the collector may move things as it likes. `buffers` is the exception: bytes in our memory, changed in place, valid only during the call. A short one, up to 1024 bytes, is a copy, written back after the call: programs keep addresses (std/os/socket.js does), and a view of our memory is soon something else.
+
+In node, a name with both kinds of address has the IPv4 one first, as with Gambit. Child processes (`tests/gerbil/gambit-js.scm`) are node's `child_process` behind promises; `node:child_process` is only asked for when the first is wanted.
 
 **Two steps for an answer**: its size is not known before. The first call returns its number and size; then the program makes a string and fetches it. *Between the two another thread can run* and ask something itself. We had one place for "the last answer", and thread B got what was meant for A: about one run in four of one of Gerbil's network tests
 failed. Now answers have numbers. General rule: **no state in the host between two calls of the program**.

@@ -49,7 +49,9 @@ compile() {                             # name: $tmp/name.d/gerbil.scm becomes $
 }
 program() {                             # files: a program that includes them, and then does what gxc -exe does for a main procedure
     for f; do echo "(include \"$f\")"; done
-    inside=$(printf '%s\n' "$@" | sed -n 's|.*/\(gerbil/[a-z]*/[^/]*\)\.scm$|"\1"|; s|~0"$|"|; /"gerbil\/\(runtime\|expander\|compiler\)\//p' | tr '\n' ' ')
+    # the modules that are in the program, as the loader names them, so that it does not load them again: those of Gerbil and of its library
+    inside=$(printf '%s\n' "$@" | sed -n -e 's|\(~0\)\{0,1\}\.scm$||' -e 's|^.*/\(std/.*\)$|"\1"|p' -e 's|^.*/\(gerbil/runtime/[^/]*\)$|"\1"|p' \
+        -e 's|^.*/\(gerbil/expander/[^/]*\)$|"\1"|p' -e 's|^.*/\(gerbil/compiler/[^/]*\)$|"\1"|p' | tr '\n' ' ')
     echo "(##run-main (lambda () (gerbil-runtime-init! '($inside\"gerbil/runtime\" \"gerbil/expander\" \"gerbil/compiler\")) (apply start#main (cdr (command-line)))))"
 }
 build() {                               # gerbil, where the modules are that it loads, output: what src/build.sh calls "compiling gerbil core"

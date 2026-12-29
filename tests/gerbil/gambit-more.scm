@@ -60,7 +60,10 @@
 (define (string-ci=?-hash s) (hash-of-text (string-foldcase s)))
 (define (substring-fill! s start end c) (string-fill! s c start end))
 (define (subvector-fill! v start end x) (vector-fill! v x start end))
-(define (vector-cas! v i new old) (|##vector-cas!| v i new old))
+(define (vector-cas! v i new old)
+  (if (not (vector? v)) (raise-type-error 'VECTOR 'vector-cas! (list v i new old) 1))
+  (check-index i (vector-length v) 'vector-cas! (list v i new old))
+  (|##vector-cas!| v i new old))
 (define (readtable? x) (|##structure-instance-of?| x (|##type-id| (macro-type-readtable))))
 (define (thread-base-priority t) (if (thread? t) 0. (raise-type-error 'THREAD 'thread-base-priority (list t) 1)))      ; all have the same here
 (define (|##unbound?| x) (or (eq? x |#!unbound|) (eq? x |#!unbound2|)))
@@ -364,8 +367,8 @@
 (define (open-output-process x) (let ((p (start-process x 2 'open-output-process))) (close-input-port p) p))
 (define (with-process open)
   (lambda (x f) (let* ((p (open x)) (result (f p))) (close-port p) (process-status p) result)))
-(define call-with-input-process (with-process open-input-process))
-(define call-with-output-process (with-process open-output-process))
+(define (call-with-input-process x f) ((with-process open-input-process) x f))     ; no call at load: that makes what it mentions not inlinable
+(define (call-with-output-process x f) ((with-process open-output-process) x f))
 (define (start-process x direction who)
   (let* ((l (if (string? x) (list path: x) x)) (path (option path: l "")) (arguments (option arguments: l '())))
     (define (redirected? name default bit) (if (option (string->keyword name) l default) bit 0))

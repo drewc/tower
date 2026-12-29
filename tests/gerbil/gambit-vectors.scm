@@ -73,6 +73,14 @@
   (28 "#u64(" 0 18446744073709551615
     u64vector? |##u64vector?| u64vector |##u64vector| make-u64vector |##make-u64vector| u64vector-length |##u64vector-length| u64vector-ref |##u64vector-ref| u64vector-set! |##u64vector-set!| list->u64vector |##list->u64vector| u64vector->list |##u64vector->list|))
 
+(define (list->f64vector l)
+  (if (not (list? l)) (raise-type-error (if (pair? l) '|PROPER LIST| 'LIST) 'list->f64vector (list l) 1))
+  (let ((v (make-f64vector (length l) 0.)))
+    (let loop ((i 0) (r l))
+      (cond ((null? r) v)
+            ((flonum? (car r)) (f64vector-set! v i (car r)) (loop (+ i 1) (cdr r)))
+            (else (raise-type-error '|Inexact REAL LIST| 'list->f64vector (list l) 1))))))
+
 ;; ---- Only loaded files ask for these.
 (define-same
   (|##string-copy| string-copy) (|##string->number| string->number) (|##string-downcase| string-downcase) (|##string-upcase| string-upcase)

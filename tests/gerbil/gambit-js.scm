@@ -104,6 +104,13 @@
   if (!cp) return false;
   const pipes = new Map(), children = new Map(), signals = process.getBuiltinModule('node:os').constants.signals;
   let last = 1 << 22;
+  const found = (path, vars, directory) => (path.includes('/') ? [''] : (vars.PATH || '/bin:/usr/bin').split(':')).some((d) => {
+    try {
+      const file = process.getBuiltinModule('node:path').resolve(directory || '.', d, path);
+      process.getBuiltinModule('node:fs').accessSync(file, 1);
+      return process.getBuiltinModule('node:fs').statSync(file).isFile();
+    } catch { return false; }
+  });
   const words = (bytes) => new TextDecoder().decode(bytes.slice()).split('\\0').slice(0, -1);
   const add = (pipe) => { pipes.set(++last, pipe); return last; };
   const take = (p, size) => {
@@ -117,10 +124,13 @@
     (args, env, own, directory, redirect) => new Promise((resolve) => {
       const [path, ...rest] = words(args), failed = (e) => resolve([e.errno || -5, -1, -1]);
       const stdio = [1, 2, 4].map((bit) => redirect & bit ? 'pipe' : 'inherit');
-      let child;
+      const vars = own ? Object.fromEntries(words(env).map((s) => [s.split('=', 1)[0], s.slice(s.indexOf('=') + 1)])) : process.env;
+      let child, command = path, args_ = rest;
+      // Errors and output in one pipe keep their order, and node cannot make that: the shell can. Only for a program that is there, so that a missing one still says so
+      if ((redirect & 6) === 6 && found(path, vars, directory)) { command = '/bin/sh'; args_ = ['-c', 'exec \"$0\" \"$@\" 2>&1', path, ...rest]; stdio[2] = 'inherit'; }
       try {
-        child = cp.spawn(path, rest, { stdio, cwd: directory || undefined,
-          env: own ? Object.fromEntries(words(env).map((s) => [s.split('=', 1)[0], s.slice(s.indexOf('=') + 1)])) : undefined });
+        child = cp.spawn(command, args_, { stdio, cwd: directory || undefined,
+          env: own ? vars : undefined });
       } catch (e) { return failed(e); }
       child.on('error', failed);
       child.once('spawn', () => {

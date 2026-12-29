@@ -175,4 +175,12 @@
 (check-error (range))
 (check ((case-lambda ((a) 1) (rest (list 'rest rest))) 1 2) => '(rest (1 2)))
 (check (apply (case-lambda ((a) 'one) ((a b . c) (length c))) (make-list 1000 1)) => 998)
+;; A global one that somebody reads before its definition is not resolved at compile time: the call goes through the
+;; procedure itself, which has an entry for each number of arguments.
+(define (early n) (if (= n 0) 'no (later n)))
+(early 0)
+(define later (case-lambda ((a) (list 'one a)) ((a b) (list 'two a b)) ((a b . c) (list 'more a b c))))
+(check (list (later 1) (later 1 2) (later 1 2 3 4)) => '((one 1) (two 1 2) (more 1 2 (3 4))))
+(check (apply later (list 1 2 3)) => '(more 1 2 (3)))
+(check-error (later))
 (finish)

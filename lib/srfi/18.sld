@@ -17,7 +17,7 @@
           current-exception-handler with-exception-handler raise
           join-timeout-exception? abandoned-mutex-exception? terminated-thread-exception? uncaught-exception?
           uncaught-exception-reason)
-  (import (scheme base) (scheme time)
+  (import (scheme base) (scheme time) (scheme case-lambda)
           (rename (tower threads) (thread-terminate! terminate!))
           (prefix (only (tower core) %clock %yield %wait-until %late? %wait-for-end %enter-mutex! %abandon! %abandon-all! %own! %unlock! %queue-add %no-queue
                         %record-word-cas! %self self-specific set-self-specific! %begin-thread! %r7-new-thread %handlers
@@ -105,22 +105,30 @@
 
     ;; What a thread owns when it ends becomes abandoned: %own! puts m into the list of what it may own. Before we wait, since we are the owner
     ;; before we know, and could be terminated then.
-    (define (mutex-lock! mutex . l)
-      (let* ((m (inner mutex)) (me (current-thread)) (limit (if (pair? l) (until (car l)) #f))
-             (owner (if (and (pair? l) (pair? (cdr l))) (or (cadr l) 'not-owned) me)))
-        (t:%own! me m)
-        (let ((r (take! m me owner limit)))
-          (cond ((eq? r 'late) #f)
-                (else
-                 ;; It may have ended; or have taken m out of its list, before it was the owner.
-                 (if (and (thread? owner) (not (eq? owner me)) (not (t:%own! owner m))) (t:%abandon! owner m))
-                 (if (eq? r 'abandoned) (raise (make-abandoned)))
-                 #t)))))
+    ;; Without a limit or an owner it is us and, as a rule, nobody has it: one step. With clauses of their own, no list is made.
+    (define mutex-lock!
+      (case-lambda
+        ((mutex)
+         (let ((m (inner mutex)) (me (current-thread)))
+           (t:%own! me m)
+           (or (cas! m #f me) (locked me m me (take! m me me #f)))))
+        ((mutex . l)
+         (let* ((m (inner mutex)) (me (current-thread)) (limit (until (car l)))
+                (owner (if (pair? (cdr l)) (or (cadr l) 'not-owned) me)))
+           (t:%own! me m)
+           (locked me m owner (take! m me owner limit))))))
+    (define (locked me m owner r)       ; what take! has answered
+      (cond ((eq? r 'late) #f)
+            (else
+             ;; It may have ended; or have taken m out of its list, before it was the owner.
+             (if (and (thread? owner) (not (eq? owner me)) (not (t:%own! owner m))) (t:%abandon! owner m))
+             (if (eq? r 'abandoned) (raise (make-abandoned)))
+             #t)))
 
-    (define (mutex-unlock! mutex . l)
-      (let ((m (inner mutex)))
-        (cond ((first l) (wait-in! (room (car l)) m (until (first (cdr l)))))
-              (else (t:%unlock! m) #t))))
+    (define mutex-unlock!
+      (case-lambda
+        ((mutex) (t:%unlock! (inner mutex)) #t)
+        ((mutex c . l) (if c (wait-in! (room c) (inner mutex) (until (first l))) (begin (t:%unlock! (inner mutex)) #t)))))
 
     ;; ---- Condition variables
 

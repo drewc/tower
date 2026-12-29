@@ -21,6 +21,7 @@
 (define (|##memq| x l) (memq x l))
 (define (|##eqv?| a b) (eqv? a b))
 (define-same (|##list| list) (|##append| append) (|##vector| vector))
+(define (|##vector-set!| v i x) (%set-record-word! v i x) v)
 (define (|##make-vector| n . fill) (make-vector n (if (pair? fill) (car fill) 0)))
 (define (no-vector? x) #f)                ; s8vector? and other types that Tower does not have
 (define (u8vector? x) (bytevector? x))
@@ -78,10 +79,57 @@
 (define (fxwraparithmetic-shift-left n k)
   (all-fixnums 'fxwraparithmetic-shift-left n k)
   (if (or (|##fx<| k 0) (|##fx>| k 60)) (out-of-range 2 'fxwraparithmetic-shift-left n k) (|##fxwraparithmetic-shift-left| n k)))
-(define log                               ; of an exact 0 Gambit has none
-  (case-lambda ((x) (if (eq? x 0) (out-of-range 1 'log x) (r7:log x)))
-               ((x base) (if (eq? x 0) (out-of-range 1 'log x base) (r7:log x base)))))
-(define atan (case-lambda ((x) (r7:atan x)) ((y x) (if (and (eq? y 0) (eq? x 0)) 0 (r7:atan y x)))))
+;; Of exact arguments Gambit gives exact results where it can tell what they are, and has no logarithm of 0, nor a negative power of it.
+(define (number who x arguments i) (if (not (number? x)) (raise-type-error 'NUMBER who arguments i)))
+(define (power-of-2? n) (and (> n 0) (eqv? (integer:and n (- n 1)) 0)))
+(define (log2 x base)
+  (define (power? x) (and (exact? x) (real? x) (positive? x) (power-of-2? (numerator x)) (power-of-2? (denominator x))))
+  (define (exponent x) (- (integer-length (numerator x)) (integer-length (denominator x))))
+  (if (and (power? x) (power? base))
+      (/ (exponent x) (exponent base))
+      (let ((a (log x)) (b (log base))) (if (eq? a 0) 0 (/ a b)))))
+(define log
+  (case-lambda ((x) (cond ((eq? x 0) (out-of-range 1 'log x)) ((eqv? x 1) 0) (else (r7:log x))))
+               ((x base) (number 'log x (list x base) 1) (number 'log base (list x base) 2)
+                         (cond ((eq? x 0) (out-of-range 1 'log x base)) ((or (eq? base 0) (eqv? base 1)) (out-of-range 2 'log x base)) (else (log2 x base))))))
+(define atan
+  (case-lambda ((x) (if (eq? x 0) 0 (r7:atan x)))
+               ((y x) (if (not (real? y)) (raise-type-error 'REAL 'atan (list y x) 1))
+                      (if (not (real? x)) (raise-type-error 'REAL 'atan (list y x) 2))
+                      (cond ((or (nan? y) (nan? x)) +nan.0)
+                            ((eq? y 0) (cond ((if (exact? x) (negative? x) (< (/ 1. x) 0.)) 3.141592653589793) ((exact? x) 0) (else 0.)))
+                            ((eq? x 0) (if (if (flonum? y) (< (/ 1. y) 0.) (negative? y)) -1.5707963267948966 1.5707963267948966))
+                            (else (r7:atan y x))))))
+(define (integer-nth-root n k)            ; the largest r with r^k <= n
+  (exact-integer 'integer-nth-root n (list n k) 1)
+  (exact-integer 'integer-nth-root k (list n k) 2)
+  (if (< n 0) (out-of-range 1 'integer-nth-root n k))
+  (if (<= k 0) (out-of-range 2 'integer-nth-root n k))
+  (if (or (< n 2) (eqv? k 1))
+      n
+      (let loop ((r (integer:shift 1 (quotient (+ (integer-length n) k -1) k))))       ; Newton, from above
+        (let ((next (quotient (+ (* (- k 1) r) (quotient n (r7:expt r (- k 1)))) k)))
+          (if (< next r) (loop next) r)))))
+(define (|##integer-nth-root| n k) (integer-nth-root n k))
+(define (exact-root x k)                  ; #f if x, exact and positive, has no exact one
+  (let ((n (integer-nth-root (numerator x) k)) (d (integer-nth-root (denominator x) k)))
+    (and (= (r7:expt n k) (numerator x)) (= (r7:expt d k) (denominator x)) (/ n d))))
+(define (expt x y)
+  (number 'expt y (list x y) 2)
+  (number 'expt x (list x y) 1)
+  (cond ((eq? y 0) 1)
+        ((and (exact? y) (integer? y)) (if (and (eq? x 0) (negative? y)) (out-of-range 1 'expt x y) (r7:expt x y)))
+        ((eqv? x 1) 1)
+        ((eq? x 0) (cond ((and (flonum? y) (nan? y)) y) ((or (negative? (real-part y)) (and (not (real? y)) (= (real-part y) 0))) (out-of-range 1 'expt x y)) ((exact? y) 0) (else 0.)))
+        ((and (exact? y) (real? y) (exact? x) (real? x))
+         (cond ((negative? x)
+                (if (eqv? (denominator y) 2) (make-rectangular 0 (let ((m (expt (- x) y))) (if (eqv? (modulo (numerator y) 4) 1) m (- m)))) (r7:expt x y)))
+               ((exact-root x (denominator y)) => (lambda (r) (r7:expt r (numerator y))))
+               (else (r7:expt x y))))
+        (else (r7:expt x y))))
+(define (|##log| x . base) (apply log x base))
+(define (|##atan| y . x) (apply atan y x))
+(define (|##expt| x y) (expt x y))
 (define (fxeven? n) (if (fixnum? n) (even? n) (all-fixnums 'fxeven? n)))
 (define (fxodd? n) (if (fixnum? n) (odd? n) (all-fixnums 'fxodd? n)))
 (define (|##fxarithmetic-shift-left| n k) (shift-left n k))
@@ -183,11 +231,11 @@
 (define (|##structure-ref| x i type who)
   (if (or (and (tower:record? x) (eq? (|##vector-ref| x 0) type)) (|##structure-instance-of?| x (|##type-id| type))) (|##vector-ref| x i) (raise-type-error type who (list x) 1)))
 (define (|##structure-set!| x v i type who)
-  (if (or (and (tower:record? x) (eq? (|##vector-ref| x 0) type)) (|##structure-instance-of?| x (|##type-id| type))) (|##vector-set!| x i v) (raise-type-error type who (list x v) 1)))
+  (if (or (and (tower:record? x) (eq? (|##vector-ref| x 0) type)) (|##structure-instance-of?| x (|##type-id| type))) (%set-record-word! x i v) (raise-type-error type who (list x v) 1)))
 (define (|##direct-structure-ref| x i type who)
   (if (or (and (tower:record? x) (eq? (|##vector-ref| x 0) type)) (|##structure-direct-instance-of?| x (|##type-id| type))) (|##vector-ref| x i) (raise-type-error type who (list x) 1)))
 (define (|##direct-structure-set!| x v i type who)
-  (if (or (and (tower:record? x) (eq? (|##vector-ref| x 0) type)) (|##structure-direct-instance-of?| x (|##type-id| type))) (|##vector-set!| x i v) (raise-type-error type who (list x v) 1)))
+  (if (or (and (tower:record? x) (eq? (|##vector-ref| x 0) type)) (|##structure-direct-instance-of?| x (|##type-id| type))) (%set-record-word! x i v) (raise-type-error type who (list x v) 1)))
 
 ;; ---- Several values
 (define values
@@ -277,13 +325,15 @@
 
 ;; Tables, threads and mutexes are structures of these types, as programs ask for their class. (define-own-structure type (make field ...) test? (field index get set) ...)
 (define (shown type) (if (eq? type (macro-type-thread)) 'THREAD type))     ; Gambit's words for a thread that is none
+;; `cache' is a variable with the type in it: (type) makes it when it is first asked for, so a call of it is not inlined.
 (define-syntax define-own-structure
   (syntax-rules ()
-    ((_ type (make field ...) test? (index get set) ...)
-     (begin (define (make field ...) (%record (type) field ...))
-            (define (test? x) (and (tower:record? x) (eq? (|##vector-ref| x 0) (type))))     ; with this type it is a structure: no need to ask
-            (define (get x) (if (or (test? x) (|##structure-instance-of?| x (|##type-id| (type)))) (|##vector-ref| x index) (raise-type-error (shown (type)) 'get (list x) 1))) ...
-            (define (set x v) (if (or (test? x) (|##structure-instance-of?| x (|##type-id| (type)))) (|##vector-set!| x index v) (raise-type-error (shown (type)) 'set (list x v) 1))) ...))))
+    ((_ type cache (make field ...) test? (index get set) ...)
+     (begin (define cache (type))
+            (define (make field ...) (%record cache field ...))
+            (define (test? x) (and (tower:record? x) (eq? (|##vector-ref| x 0) cache)))     ; with this type it is a structure: no need to ask
+            (define (get x) (if (or (test? x) (|##structure-instance-of?| x (|##type-id| cache))) (|##vector-ref| x index) (raise-type-error (shown cache) 'get (list x) 1))) ...
+            (define (set x v) (if (or (test? x) (|##structure-instance-of?| x (|##type-id| cache))) (%set-record-word! x index v) (raise-type-error (shown cache) 'set (list x v) 1))) ...))))
 
 ;; ---- Tables: those of SRFI 69, with an `equal?' and a hash of our own, as boxes and structures are equal if what they contain is.
 (define (content-hash x . bound)
@@ -297,7 +347,7 @@
           ((number-vector? x) (number-vector-kind x))
           (else (hash x))))
   (of x 4))
-(define-own-structure macro-type-table (new-table hash-table options) table? (1 hash-table-of set-hash-table-of!) (2 table-options set-table-options!))
+(define-own-structure macro-type-table type:table (new-table hash-table options) table? (1 hash-table-of set-hash-table-of!) (2 table-options set-table-options!))
 (define missing (list 'missing))
 (define (option name options default)
   (cond ((null? options) default) ((and (eq? (car options) name) (not (eq? (cadr options) absent))) (cadr options)) (else (option name (cddr options) default))))

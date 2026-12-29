@@ -120,7 +120,7 @@
 (define first-directory (path-append (or (system-directory) (getenv "PWD" "/")) ""))
 (define current-directory (let ((start first-directory)) (make-parameter start (lambda (path) (if (eq? path start) path (path-normalize path))))))
 (define (check-file ok? procedure . arguments) (if (not ok?) (apply no-such-file procedure arguments)))
-(define-record-type file-info (new-file-info type mode size time more) file-info? (type file-info-type) (mode file-info-mode) (size file-info-size) (time file-info-last-modification-time) (more file-info-more))
+(define-record-type <file-info> (new-file-info type mode size time more) file-info? (type file-info-type) (mode file-info-mode) (size file-info-size) (time file-info-last-modification-time) (more file-info-more))
 (define (file-info path . chase?)
   (let* ((follow (if (or (null? chase?) (car chase?)) 1 0)) (get (lambda (what) (file-stat path follow what))) (kind (get 0)))
     (check-system kind 'file-info path)

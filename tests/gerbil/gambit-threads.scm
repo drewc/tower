@@ -4,7 +4,7 @@
 ;;; exceptions with its names. A mailbox is laid out as Gambit's (lib/_thread.scm, Marc Feeley), as std/actor/interaction.ss takes it apart.
 
 ;; ---- Time: seconds since 1970
-(define-own-structure macro-type-time (new-time seconds) time? (1 time-seconds set-time-seconds!))
+(define-own-structure macro-type-time type:time (new-time seconds) time? (1 time-seconds set-time-seconds!))
 (define (current-time) (new-time (current-second)))
 (define (time->seconds t) (if (time? t) (time-seconds t) (raise-type-error (macro-type-time) 'time->seconds (list t) 1)))
 (define (seconds->time s) (new-time (inexact s)))
@@ -22,7 +22,7 @@
 (define (but-first l) (if (pair? l) (cdr l) '()))
 
 ;; ---- Groups
-(define-own-structure macro-type-tgroup (new-group name parent specific groups threads) thread-group? (1 thread-group-name set-thread-group-name!)
+(define-own-structure macro-type-tgroup type:tgroup (new-group name parent specific groups threads) thread-group? (1 thread-group-name set-thread-group-name!)
   (2 thread-group-parent set-thread-group-parent!) (3 thread-group-specific thread-group-specific-set!) (4 group-groups set-group-groups!) (5 group-threads set-group-threads!))
 ;; The threads of a group are a ring of #(previous next thread) around one without a thread, in the order they started: a server has a thread for each
 ;; connection, so adding and removing must not look through them.
@@ -46,14 +46,13 @@
 (define (thread-group->thread-vector g) (list->vector (thread-group->thread-list g)))
 
 ;; ---- Threads. end: 'new, 'ready, 'running, and at last 'normal, 'raised or 'terminated; result: what it returned or raised.
-(define-own-structure macro-type-thread (new-thread thunk name group running actor mailbox specific end result leave waiting limit condvar link) thread? (1 thread-thunk set-thread-thunk!)
+(define-own-structure macro-type-thread type:thread (new-thread thunk name group running actor mailbox specific end result leave waiting limit condvar link) thread? (1 thread-thunk set-thread-thunk!)
   (2 thread-name set-thread-name!) (3 thread-thread-group set-thread-group!) (4 thread-running set-thread-running!) (5 thread-actor set-thread-actor!)
   (6 macro-thread-mailbox set-thread-mailbox!) (7 thread-specific thread-specific-set!) (8 thread-end set-thread-end!) (9 thread-result set-thread-result!)
   (10 thread-leave set-thread-leave!) (11 thread-waiting set-thread-waiting!) (12 thread-limit set-thread-limit!) (13 thread-condvar set-thread-condvar!)
   (14 thread-link set-thread-link!))
 (define (make-thread-of thunk name group actor end) (new-thread thunk name group #f actor #f (|##void|) end #f #f #f #f #f #f))
 (define |##primordial-thread| (make-thread-of #f 'primordial primordial-group #f 'running))
-(set-thread-link! |##primordial-thread| (ring-add! (group-threads primordial-group) |##primordial-thread|))
 
 ;; Tower makes threads when somebody first asks for the current one, and from then on locks its ports: so we ask only when a second one is wanted
 (define several? #f)
@@ -105,8 +104,10 @@
 (define (run-thread t)
   (let ((how (r7:call/cc (lambda (k)
                (set-thread-leave! t k)
-               (cons 'normal (with-exception-handler (lambda (x) (|##primordial-exception-handler| x)) (thread-thunk t)))))))
-    (finish! t (car how) (cdr how))))
+               (run-in-thread (thread-thunk t))))))
+    (let ((how (if (procedure? how) (run-in-thread how) how)))     ; what is grafted on its last continuation; it may leave once more
+      (finish! t (car how) (cdr how)))))
+(define (run-in-thread thunk) (cons 'normal (with-exception-handler (lambda (x) (|##primordial-exception-handler| x)) thunk)))
 (define (|##thread-end-with-uncaught-exception!| x)
   (let* ((t (current-thread)) (leave (thread-leave t))) (if leave (leave! t (cons 'raised x)) (|##repl-exception-handler-hook| x #f))))
 (define (|##primordial-exception-handler| x) (if primordial-hook (primordial-hook x |##thread-end-with-uncaught-exception!|) (|##thread-end-with-uncaught-exception!| x)))
@@ -139,6 +140,8 @@
 (define late (list 'late))
 (define (wait-for-end t limit)            ; #f if it was too late
   (cond ((over? t) #t)
+        ((and (eq? (thread-end t) 'running) (not limit))      ; the core's wait raises nothing, so no handler; then as `thread-join!' of (srfi 18)
+         (let ((s (thread-running t))) (waiting t #f (%wait-for-end s #f)) (%abandon-all! s) #t))
         ((eq? (thread-end t) 'running)
          (not (eq? late (waiting t limit (guard (x (#t #f)) (s:thread-join! (thread-running t) limit late))))))
         ((and limit (>= (current-second) (s:time->seconds limit))) #f)
@@ -166,7 +169,7 @@
 (define (actor-thread-locals t) (vector-ref (thread-actor t) 1))
 (define (actor-thread-locals-set! t x) (vector-set! (thread-actor t) 1 x))
 
-(define-record-type thread-state (new-state kind value limit) thread-state? (kind state-kind) (value state-value) (limit state-limit))
+(define-record-type <thread-state> (new-state kind value limit) thread-state? (kind state-kind) (value state-value) (limit state-limit))
 (define (thread-state t)
   (if (not (thread? t)) (raise-type-error 'THREAD thread-state (list t) 1))
   (let ((end (thread-end t)) (what (thread-waiting t)) (limit (thread-limit t)))
@@ -190,8 +193,8 @@
   (if (eq? (state-kind s) 'raised) (state-value s) (make-gambit-exception 'terminated-thread-exception 'procedure thread-terminate! 'arguments '())))
 
 ;; ---- Mutexes and condition variables
-(define-own-structure macro-type-mutex (new-mutex mutex name specific) mutex? (1 mutex-of set-mutex-of!) (2 mutex-name set-mutex-name!) (3 mutex-specific mutex-specific-set!))
-(define-own-structure macro-type-condvar (new-condition-variable of name specific waiters) condition-variable? (1 condvar-of set-condvar-of!)
+(define-own-structure macro-type-mutex type:mutex (new-mutex mutex name specific) mutex? (1 mutex-of set-mutex-of!) (2 mutex-name set-mutex-name!) (3 mutex-specific mutex-specific-set!))
+(define-own-structure macro-type-condvar type:condvar (new-condition-variable of name specific waiters) condition-variable? (1 condvar-of set-condvar-of!)
   (2 condition-variable-name set-condition-variable-name!) (3 condition-variable-specific condition-variable-specific-set!)
   (4 waiters set-waiters!))
 (define (make-mutex . name) (new-mutex (s:make-mutex) (given name (|##void|)) #f))

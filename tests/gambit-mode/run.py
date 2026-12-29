@@ -28,7 +28,7 @@ programs = ("read", "lambda", "values", "c", "vectors")
 wasm = "--wasm" in sys.argv
 if wasm:
     programs = tuple(p for p in programs if p != "c")     # there is no C
-scratch = os.environ.get("TMPDIR") or os.path.expanduser("~/.cache/tower-scratch/tmp")
+scratch = tempfile.gettempdir()
 os.makedirs(scratch, exist_ok=True)
 
 

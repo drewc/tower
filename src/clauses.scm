@@ -25,7 +25,7 @@
   (define all? (and description (every small-list? (vector-ref description 1))))       ; will the clauses cover all that does not fail?
   (define left clauses-limit)
   (define (fits-in? e) (or all? (within? e left (lambda (x) (set! left (- left 1)) #f))))
-  (if (or (assigned? rest-parameter) (split-body? body) (and (not all?) (has-rest-lambda? body))) '()
+  (if (or (assigned? rest-parameter) (and (not all?) (has-rest-lambda? body))) '()
       (let loop ((n 0) (found '()))
         (define (finish found) (cond ((null? found) '()) (all? (reverse found)) (else (reverse (cons (list params #t body) found)))))
         (cond ((> (+ required n) max-taken) (finish found))

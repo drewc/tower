@@ -812,6 +812,7 @@
     (define (visit-value x)              ; what runs until x has its value, which is that of a definition
       (match x
         (('lambda . _) #f)
+        (('global name) (read! name))    ; another name of it: whoever mentions that one gets to it
         (('if test then other) (visit test) (visit-value then) (visit-value other))
         (((or 'let 'letrec) bindings body) (for-each (lambda (b) (visit (cadr b))) bindings) (visit-value body))
         (('begin . l) (for-each visit (list-head l (- (length l) 1))) (visit-value (last l)))
