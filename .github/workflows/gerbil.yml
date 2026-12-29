@@ -68,6 +68,27 @@ jobs:
       - name: WebAssembly, in node
         run: make check-wasm
 
+  gambit-mode:
+    needs: tower
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: archlinux:latest
+      options: --privileged --init
+    steps:
+      - name: Packages
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git python nodejs npm sqlite openssl zlib util-linux procps-ng inetutils iproute2 libxcrypt zstd
+          sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen
+      - uses: actions/download-artifact@v4
+        with:
+          name: tower
+          path: ${{ runner.temp }}/in/tower
+      - name: Unpack the tree
+        run: zstd -dc "$RUNNER_TEMP/in/tower/tower.tar.zst" | tar -C "$GITHUB_WORKSPACE" -xf -
+      - name: Gambit's questions for Tower's --gambit, and the stand-in for Gambit
+        run: make check-gambit-same check-gambit-mode
+
   gerbil:
     needs: tower
     runs-on: ubuntu-latest
@@ -77,6 +98,7 @@ jobs:
       options: --privileged
     env:
       ENGINE: node
+      CONVERT: no
     steps:
       - name: Packages
         run: |
@@ -119,6 +141,7 @@ jobs:
       options: --privileged
     env:
       ENGINE: node
+      CONVERT: no
     steps:
       - name: Packages
         run: |
@@ -167,6 +190,7 @@ jobs:
       options: --privileged
     env:
       ENGINE: node
+      CONVERT: no
     steps:
       - name: Packages
         run: |
@@ -215,6 +239,7 @@ jobs:
       options: --privileged
     env:
       ENGINE: node
+      CONVERT: no
     steps:
       - name: Packages
         run: |
@@ -270,6 +295,7 @@ jobs:
       options: --privileged
     env:
       ENGINE: node
+      CONVERT: no
     steps:
       - name: Packages
         run: |
@@ -327,6 +353,7 @@ jobs:
       options: --privileged --init
     env:
       ENGINE: node
+      CONVERT: no
     steps:
       - name: Packages
         run: |
@@ -372,6 +399,7 @@ jobs:
       options: --privileged
     env:
       ENGINE: node
+      CONVERT: no
     steps:
       - name: Packages
         run: |
@@ -426,6 +454,7 @@ jobs:
       options: --privileged
     env:
       ENGINE: node
+      CONVERT: no
     steps:
       - name: Packages
         run: |
