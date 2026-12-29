@@ -41,6 +41,10 @@ jobs:
             run: make -k -j4 check-library check-seed check-threads check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-debug
           - part: wasm
             run: make check-wasm
+          - part: wrong
+            run: python3 tests/gerbil/wrong/wrong.py --jobs 6 --list
+          - part: wrong-wasm
+            run: python3 tests/gerbil/wrong/wrong.py --wasm --jobs 6 --list
     steps:
       - name: Packages
         run: |
