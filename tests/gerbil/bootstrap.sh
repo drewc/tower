@@ -57,7 +57,7 @@ program() {                             # files: a program that includes them, a
 build() {                               # gerbil, where the modules are that it loads, output: what src/build.sh calls "compiling gerbil core"
     rm -rf "$3"; mkdir -p "$3/lib/gerbil" "$3/lib/static"
     (cd "$tmp/src" && export GERBIL_LOADPATH="$2" GERBIL_BUILD_PREFIX="$3" GERBIL_BUILTIN_SSXI="$3/lib/gerbil/builtin.ssxi" &&
-        "$1" ./build/build-builtin-ssxi.ss && "$1" ./build/build1.ss) > "$tmp/log" 2>&1 || fail "$1" "$tmp/log"
+        "$1" ./build/build-builtin-ssxi.ss && $MEASURE "$1" ./build/build1.ss) > "$tmp/log" 2>&1 || fail "$1" "$tmp/log"
 }
 
 make_wasm() {                           # name: this Gerbil in WebAssembly, and a command $tmp/name-wasm that runs it with ENGINE; $before: options for the engine

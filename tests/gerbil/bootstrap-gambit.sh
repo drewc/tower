@@ -1,5 +1,6 @@
 #!/bin/sh
 # The bootstrap of bootstrap.sh with Gambit, to compare the time: GERBIL=directory TIMES=file bootstrap-gambit.sh output
+# MEASURE: a command that runs the longest part of `generate', such as /usr/bin/time -a -o file -f %M, for its memory.
 # GERBIL: a Gerbil after ./configure and make, or only make boot, which builds the Gambit in it; only read. The steps are those of Gerbil's src/build.sh, stage0 and the
 # Scheme of stage1, and twice, as in bootstrap.sh:
 #   make      gsc and gcc compile Scheme that Gerbil's compiler has made (build0.scm, as many at once as there are processors): a Gerbil
@@ -22,7 +23,7 @@ build() {                               # name, output
     mkdir -p "$2/lib/gerbil" "$2/lib/static"
     (export GERBIL_HOME="$tmp/$1" GERBIL_STAGE0="$tmp/$1" GERBIL_LOADPATH="$tmp/$1/lib" GERBIL_GSC=true GERBIL_BUILD_PREFIX="$2" \
         GERBIL_BUILTIN_SSXI="$2/lib/gerbil/builtin.ssxi" GERBIL_GSI="$tmp/$1/bin/gsi"
-     "$tmp/$1/bin/boot-gxi" ./build/build-builtin-ssxi.ss && "$tmp/$1/bin/boot-gxi" ./build/build1.ss) > "$tmp/log" 2>&1
+     "$tmp/$1/bin/boot-gxi" ./build/build-builtin-ssxi.ss && $MEASURE "$tmp/$1/bin/boot-gxi" ./build/build1.ss) > "$tmp/log" 2>&1
 }
 . "$here/timed.sh"
 timed make1 make_gerbil gerbil1 "$GERBIL/src/bootstrap"

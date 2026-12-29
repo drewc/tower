@@ -70,7 +70,7 @@ jobs:
     steps:
       - name: Packages
         run: |
-          pacman -Syu --noconfirm --needed base-devel git python nodejs npm sqlite openssl zlib util-linux procps-ng libxcrypt zstd
+          pacman -Syu --noconfirm --needed base-devel git python nodejs npm sqlite openssl zlib util-linux procps-ng libxcrypt zstd time
           sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -84,8 +84,8 @@ jobs:
         run: |
           mkdir res; lscpu | grep -E "Model name|^CPU\(s\)" | tee res/machine; gcc --version | head -1 | tee -a res/machine
           here=$PWD/tests/gerbil; w=$PWD
-          gambit() { GERBIL=$w/gerbil-$1 TIMES=$w/res/gambit-$1 sh $here/bootstrap-gambit.sh $w/out-$1; }
-          tower() { GERBIL=$w/gerbil-plain OPT=-O$1 STEPS=gerbil TIMES=$w/res/tower-O$1 sh $here/bootstrap.sh $w/out-O$1; }
+          gambit() { MEASURE="/usr/bin/time -a -o $w/res/kb-gambit-$1 -f %M" GERBIL=$w/gerbil-$1 TIMES=$w/res/gambit-$1 sh $here/bootstrap-gambit.sh $w/out-$1; }
+          tower() { MEASURE="/usr/bin/time -a -o $w/res/kb-tower-O$1 -f %M" GERBIL=$w/gerbil-plain OPT=-O$1 STEPS=gerbil TIMES=$w/res/tower-O$1 sh $here/bootstrap.sh $w/out-O$1; }
           case ${{ matrix.k }} in 1) order="plain gen 0 2";; 2) order="2 gen plain 0";; 3) order="0 2 gen plain";; esac
           for x in $order; do echo "== $x"; case $x in [02]) tower $x;; *) gambit $x;; esac; done
           diff -r out-plain/output1/lib out-gen/output1/lib && echo "Gambit: the same files with both collectors"
