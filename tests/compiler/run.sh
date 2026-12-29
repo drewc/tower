@@ -82,6 +82,12 @@ $limited "$root/tools/compile-and-run" "$here/lazy-tests.scm"
 "$root/build/tower-compiler" "$here/macro-names.scm" --library "$root/lib/" -o "$tmp/compiled.c"
 cmp "$tmp/seed.c" "$tmp/compiled.c"
 [ "$($limited "$root/tools/compile-and-run" "$here/macro-names.scm")" = "(6 ((1 . 2)) (3 4) #t)" ]
+#@ ir-again
+# The IR is written, read, and compiled: that must give the same C. The compiler, a program with many kinds of operations, and one in R7RS
+again() { "$root/build/$1" "$2" --library "$root/lib/" -o "$tmp/direct.c"; TOWER_IR_AGAIN=1 "$root/build/$1" "$2" --library "$root/lib/" -o "$tmp/again.c"; cmp "$tmp/direct.c" "$tmp/again.c"; }
+again tower-compiler "$root/src/main.scm"; again tower-compiler "$here/places.scm"; again tower-r7rs "$root/tests/r7rs/tower-counted-loops.scm"
+again tower-r7rs "$root/tests/r7rs/6.2-complex.scm"
+echo "the IR, written and read: the same C"
 #@ records
 python "$here/records.py"
 #@ checks

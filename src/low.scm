@@ -269,12 +269,14 @@
                (if p
                    (begin
                      (visit (low-procedure-body p))
-                     (set! used (cons (list 'low x (map list (low-procedure-vars p) (map cdr (low-procedure-params p)))
-                                            (low-procedure-result p) (low-procedure-body p))
-                                      used))))))))
+                     (set! used (cons (low-procedure-item x) used))))))))
     (for-each visit roots)
     (for-each (lambda (p) (visit (list-ref p 5))) procs)
     (reverse used)))
+
+(define (low-procedure-item name)        ; for the IR; or #f
+  (let ((p (find-low-procedure name)))
+    (and p (list 'low name (map list (low-procedure-vars p) (map cdr (low-procedure-params p))) (low-procedure-result p) (low-procedure-body p)))))
 
 ;; For ir-check.scm: the types of the finished body are assigned once more. Now there
 ;; must be nothing to complain about, and nothing to change.

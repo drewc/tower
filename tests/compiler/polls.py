@@ -13,7 +13,7 @@ Not seen: calls (each segment tests, or its callee does: check-tests), and low-l
 import os, re, subprocess, sys, tempfile
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..')
-POLL = re.compile(r'\b(NO_INTERRUPT|SPACE_FOR|POLL\w*|STACK_LEFT)\b')
+POLL = re.compile(r'\b(NO_INTERRUPT|SPACE_FOR|POLL\w*|STACK_LEFT|HEAP_LEFT)\b')
 LABEL = re.compile(r'\s*(\w+):(?!:)')
 GOTO = re.compile(r'\bgoto (\w+);')
 

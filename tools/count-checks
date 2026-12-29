@@ -31,7 +31,7 @@ def with_counts(text):
     text = re.sub(r"\(word\)(\w+(?:\([^()]*\))?) < FIX\(STRING_LENGTH\((\w+)\)\)", r"INDEX_BELOW(\2, \1, FIX(STRING_LENGTH(\2)))", text)
     text = re.sub(r"GLOBAL\((\w+)\) == UNBOUND", r"UNBOUND_GLOBAL(\1)", text)
     # The macro that says where we are; labels as in the comment before each procedure, as (srfi 1)fold.
-    text = re.sub(r"(\n/\* \((\|[^|\n]*\||(?:\([^()\n]*\))?[^\s()]+))", lambda m: '\n#undef CHECK_WHERE\n#define CHECK_WHERE "%s"' % m[2].replace("\\", "\\\\").replace('"', '\\"') + m[1], text)
+    text = re.sub(r"(\n/\* \((\|[^|\n]*\||(?:\([^()\n]*\))?[^\s()]+))", lambda m: '\n#undef CHECK_WHERE\n#define CHECK_WHERE "%s"' % m[2].strip('|').replace("\\", "\\\\").replace('"', '\\"') + m[1], text)
     # Behind the comment with its name and parameters, a procedure starts.
     return re.sub(r"(\n/\* \((?:[^*]|\*(?!/))*\*/\n(?:CHECKED\w*\([^\n]*\n|\n)*(?:SEGMENT|inline word d_)[^\n{;]*\{\n)", r"\1    NEW_ACTIVATION;\n", text)
 

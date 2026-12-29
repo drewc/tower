@@ -2,8 +2,8 @@
 
 The front end turns a whole program into one S-expression in this language;
 back ends turn it into code (into C, today; see BACKENDS.md). It is deliberately small: a
-back end is a tree walk. It can be printed (`--ir`), and is checked by `src/ir-check.scm`. Nothing
-reads it back yet; that, and the way from source to machine code, is in [PIPELINE.md](PIPELINE.md).
+back end is a tree walk. It can be written (`--ir`), read again
+([below](#written-and-read)), and is checked by `src/ir-check.scm`. The way from source to machine code is in [PIPELINE.md](PIPELINE.md).
 
 In memory, variables are `var` records and join/loop labels are `label` records
 (see `src/expand.scm`, `src/lower.scm`); they are printed as `x.12`. Both have an
@@ -182,6 +182,46 @@ with `define-primitive` ([LOWLEVEL.md](LOWLEVEL.md)). Each stands behind those t
 - The operations are those of the table `low-operations` in `src/low.scm`, for example `%word+`, `%word<` (test), `load`,
   and other low-level procedures. They have the flag `low` in the table of primitives, and ordinary procedures cannot
   contain them, except for low-level procedures without words in their signature.
+
+## Written and read
+
+`--ir` writes one datum in each line, with nothing left out: `(ir->data program)` and `(data->ir data)` in `src/ir-data.scm` are inverses. `make check` compiles the compiler itself by way of
+this text (`TOWER_IR_AGAIN=1`) and wants the same C, byte for byte. The first line is
+
+    (program statics (constant ...) (description ...))
+
+and each other one a `(proc ...)` or `(low ...)`. The differences to what is in memory:
+
+    x.12  .t.12          a variable or label: name and number, unique in a procedure. With a dot in front: a temporary variable of the compiler
+    (shared n)           constant n of the first line, a pair or vector that occurs more than once, but is one object
+    (coded d)            a constant that `write` cannot write, or that contains one: in d, #(void), #(eof) and #(complex x y) are these, and a vector is #(vector ...)
+    (at (n line) ...)    after a let, do, if, call or tail: its origin. n is the number of a description in the first line, of an inlined procedure
+    (loop (l line) ...)  a label that knows its line
+    |(check)passed|      a name with characters that names in core do not have, as those of variables in R7RS libraries
+
+A low-level procedure is written to be looked at; the reader takes the one that the compiler has. The original source of a procedure (`--source`) is not written, only where it is.
+
+Any program that handles lists can work with this. Which operations does a program contain, and how many of each?
+
+```scheme
+(define (read-all) (let ((x (read))) (if (eof-object? x) '() (cons x (read-all)))))
+(define counts (make-table))
+(define (visit t)
+  (match t
+    (('let _ (op . _) rest . _) (table-update! counts op (lambda (n) (+ n 1)) 0) (visit rest))
+    (((or 'let 'do) . l) (visit (list-ref t (if (eq? (car t) 'let) 3 2))))
+    (('if _ a b . _) (visit a) (visit b))
+    (('call _ _ _ rest . _) (visit rest))
+    (('join _ _ after body) (visit after) (visit body))
+    (('loop _ _ _ body) (visit body))
+    (_ #f)))
+(for-each (lambda (p) (if (eq? (car p) 'proc) (visit (list-ref p 5)))) (cdr (read-all)))
+(table-for-each (lambda (op n) (if (> n 20) (print op " " n))) counts)
+```
+
+    $ build/tower-compiler prog.scm --library lib/ --ir | bin/tower --core run count.scm
+
+What is missing: the compiler does not yet accept a changed text from a file, since some facts about the program are still in its global variables ([PIPELINE.md](PIPELINE.md)).
 
 ## Duties of a back end
 

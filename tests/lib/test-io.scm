@@ -141,7 +141,11 @@
 (check-error (r "#;") "nothing after #;")
 (check-error (r "#| #| |#") "string:1:1: comment without end")
 (check-error (r "a 1152921504606846976") "string:1:3: number out of range: 1152921504606846976")
-(check-error (r "|a|") "not supported")
+(check (map symbol-name (car (r "(|a b| |(c)d| |12| || |a\\|b| |x\\x41;| c)"))) '("a b" "(c)d" "12" "" "a|b" "xA" "c"))
+(check (eq? (car (r "|abc|")) 'abc) #t)
+(check (written (map string->symbol '("a b" "(c)d" "12" "" "a|b" "#f" "1/2" "1e5" "+inf.0" "." "a\\"))) "(|a b| |(c)d| |12| || |a\\|b| |#f| |1/2| |1e5| |+inf.0| |.| a\\)")
+(check (written '(+ - ... 1+ -x .a e5 a->b)) "(+ - ... 1+ -x .a e5 a->b)")
+(check-error (r "(a |b c)") "end of file in the symbol")
 (write-file temporary "(a\n   (b)\n  c))")
 (check-error (let ((p (open-input-file temporary))) (read p) (read p)) (string-append temporary ":3:5: unexpected )"))
 

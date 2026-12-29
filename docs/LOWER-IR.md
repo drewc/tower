@@ -100,7 +100,7 @@ no test for space, counted loops, rare segments.
 
 ## Steps
 
-0. **Read back**: `datum->ir`, the inverse of what `--ir` prints, tested with the compiler itself.
+0. **Read back** *(done)*: `data->ir`, the inverse of what `--ir` prints, tested with the compiler itself.
 1. **Cut**: `backend-c.scm` first makes blocks and then writes them. The C stays the same, byte for byte, so this can be trusted. A checker, `--blocks` to print them.
 2. **Frames**: save once, load late. The first step that must make programs faster.
 3. **Share and copy**: with the rule of choice 3. The aim is much less C: the compiler has 45 lines of C for one of Scheme, and a loop of two lines can be there three times.

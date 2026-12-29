@@ -34,7 +34,8 @@
 (define (compile path compile-file report)
   (let ((program (or-exit report (lambda () (compile-file path)))))
     (check-program program)
-    program))
+    (if (not (environment-variable "TOWER_IR_AGAIN")) program
+        (let ((again (read-ir (open-input-string (let ((port (open-output-string))) (write-ir program port) (get-output-string port)))))) (check-program again) again))))
 
 (define (library-compiler compile-library)     ; f: -> IR
   (lambda (path rest)
@@ -50,8 +51,6 @@
   (lambda (path rest)
     (set! for-executable? #t)
     (write-ir (compile path compile-program report) stdout)))
-(define (write-ir program port)
-  (for-each (lambda (p) (write (ir->datum p) port) (newline port)) (cddr program)))
 
 ;; compile-file: path -> IR; report: writes the message of a condition to stderr;
 ;; start-repl: gets the files to load first; commands: ((option . f) ...), where f

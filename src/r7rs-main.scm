@@ -46,6 +46,7 @@
 (include "wasm-runtime.scm")
 (include "backend-wasm.scm")
 (include "ir-check.scm")
+(include "ir-data.scm")
 (include "modules.scm")
 (include "exact.scm")
 (include "compile.scm")

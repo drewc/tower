@@ -113,7 +113,7 @@ after an interruption. The compiler itself, 27,000 lines of Scheme with its libr
 | C, C without macros, assembly | `-o f.c` | `,c name`, `,cpp name`, `,asm name` |
 | what the partial evaluator did | `--explain` | `,explain name` |
 
-This is for reading. The IR is written as data, but nothing reads it back, and a program cannot ask for it.
+The IR is written as data with nothing left out, and can be read again: [IR.md](IR.md#written-and-read) has an example that uses it. But a program cannot ask the compiler for it, nor give it a changed one yet.
 
 ## Where we want to go
 
@@ -142,7 +142,7 @@ So there are core, which is a language and not an IR, and two IRs. A pass goes f
       (if (and (operation? node '*) (equal? (operand node 1) ''2)) (make-operation '+ (operand node 0) (operand node 0)) node))
     (compile-file "example.scm" "example" `((after types ,(lambda (program) (ir-map double-by-adding program)))))
 
-1. **Data in, data out.** `(ir->datum x)` and `(datum->ir x)` are inverses, so any program that can handle lists can handle an IR, in a file, too. A test does this with the compiler itself: written, read, and compiled, it must give the same C.
+1. **Data in, data out.** *Done for the IR of today (src/ir-data.scm).* `(ir->data x)` and `(data->ir x)` are inverses, so any program that can handle lists can handle an IR, in a file, too. A test does this with the compiler itself: written, read, and compiled, it must give the same C.
 2. **Constructors and accessors** for programs in Tower, so that a change of the representation does not break them.
 3. **The checker runs after a foreign pass**, so that a mistake is an error message with the name of the pass, not a crash of the program compiled.
 

@@ -350,7 +350,8 @@ Not taken: Gerbil publishes no measurements of these on the pages we read, so ea
 Not Gambit's source objects, which wrap each subexpression: data stay plain, with their places beside them. gambit-eval.scm imitates those only for Gerbil.
 
 - [ ] `read-syntax`: the default reader gives syntax objects of `(tower syntax)`, which know their places (`syntax-source`). No second kind of object for source
-- [ ] `datum->ir`, the inverse of `--ir`; then the lower IR in the steps of docs/LOWER-IR.md: blocks with the same C, then sharing, for much less C
+- [x] `data->ir`, the inverse of `--ir`
+- [ ] The lower IR in the steps of docs/LOWER-IR.md: blocks with the same C, then sharing, for much less C
 - [ ] Both IRs for programs, attributes with one definition each, passes of one's own (docs/PIPELINE.md); inlining again where the facts have named the procedure
 - [ ] `(tower ast)`: the expanded core language, after macros and before optimization, as an interface that stays: constructors, accessors, from and to
   plain lists. For linters, analyses, other front ends. What comes later (`,ir`) can be looked at, without a promise
