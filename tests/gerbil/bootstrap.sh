@@ -26,7 +26,7 @@ GERBIL=$(cd "$GERBIL" && pwd); here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$
 if [ -n "$1" ]; then mkdir -p "$1"; tmp=$(cd "$1" && pwd)
 else mkdir -p "$root/build"; tmp=$(mktemp -d "$root/build/gerbil.XXXXXX"); trap 'rm -rf "$tmp"' EXIT; trap 'exit 1' HUP INT TERM; fi
 [ -z "$TESTS" ] || STD=1
-fail() { echo "Bootstrap of Gerbil: FAILED: $1"; [ ! -f "$2" ] || tail -20 "$2"; exit 1; }
+fail() { echo "Bootstrap of Gerbil: FAILED: $1"; [ ! -f "$2" ] || { grep -v ': warning: ' "$2" | head -n 20; echo ...; tail -n 20 "$2"; }; exit 1; }
 mkdir -p "$tmp/home" "$tmp/src"; [ -d "$tmp/src/gerbil" ] || cp -r "$GERBIL/src/gerbil" "$GERBIL/src/build" "$tmp/src" || fail "no sources of Gerbil in $GERBIL/src"
 # This file is made by Gerbil's build.sh, with Gambit: src/build/build-version.scm.
 [ -f "$tmp/src/gerbil/runtime/version.ss" ] || echo '(def (gerbil-version-string) "v0.19")' > "$tmp/src/gerbil/runtime/version.ss"
