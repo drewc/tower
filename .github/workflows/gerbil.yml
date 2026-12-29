@@ -295,11 +295,27 @@ jobs:
           path: ${{ runner.temp }}/in/std
       - name: Unpack the output
         run: mkdir -p "$GITHUB_WORKSPACE/out" && zstd -dc "$RUNNER_TEMP/in/std/std.tar.zst" | tar -C "$GITHUB_WORKSPACE/out" -xf -
+      - name: Swap, as the C compiler needs much memory
+        run: |
+          df -h "$GITHUB_WORKSPACE" /; free -h
+          dd if=/dev/zero of="$GITHUB_WORKSPACE/../swapfile" bs=1M count=16384 status=none && chmod 600 "$GITHUB_WORKSPACE/../swapfile" && mkswap "$GITHUB_WORKSPACE/../swapfile" && swapon "$GITHUB_WORKSPACE/../swapfile"
+          free -h
       - name: Gerbil3, gxrun, installed and gxexec
+        env:
+          JOBS: 2
         run: |
           out=$GITHUB_WORKSPACE/out
+          # every 5 s: free memory and the largest processes; every 30 s also into the log, which is there even if the runner dies
+          ( n=0; while true; do
+              { echo "== $(date +%T) $(free -m | awk '/^Mem:/{m=$7} /^Swap:/{s=$3} END{print "available " m " MB, swap used " s " MB"}')"
+                ps -eo pid=,rss=,comm= --sort=-rss | head -5 | while read -r p rss c; do echo "  $((rss/1024)) MB $c $(readlink /proc/$p/cwd | sed 's|.*/||') $(tr '\0' ' ' < /proc/$p/cmdline | awk '{print $NF}' | sed 's|.*/||')"; done
+              } > "$RUNNER_TEMP/sample" 2>/dev/null; cat "$RUNNER_TEMP/sample" >> "$RUNNER_TEMP/memory.log"
+              [ $((n % 6)) != 0 ] || head -3 "$RUNNER_TEMP/sample"; n=$((n+1)); sleep 5
+            done ) &
+          sampler=$!; start=$(date +%s)
           status=0; GERBIL=$GITHUB_WORKSPACE/gerbil-src STEPS=install sh tests/gerbil/bootstrap.sh "$out" > "$RUNNER_TEMP/bootstrap.log" 2>&1 || status=$?
-          grep -E 'Gerbil|passed|FAILED|passes now' "$RUNNER_TEMP/bootstrap.log" >> "$GITHUB_STEP_SUMMARY" || true; tail -n 30 "$RUNNER_TEMP/bootstrap.log"; exit $status
+          grep -E 'Gerbil|passed|FAILED|passes now' "$RUNNER_TEMP/bootstrap.log" >> "$GITHUB_STEP_SUMMARY" || true; tail -n 30 "$RUNNER_TEMP/bootstrap.log"
+          kill $sampler; echo "install: $(($(date +%s) - start)) s"; dmesg | grep -i 'out of memory\|oom' | tail -20 || true; exit $status
       - name: Pack the output
         if: success()
         run: tar -C "$GITHUB_WORKSPACE/out" -cf - . | zstd -T0 -3 -q -o "$RUNNER_TEMP/install.tar.zst"
@@ -314,7 +330,9 @@ jobs:
         if: always()
         with:
           name: log-install
-          path: ${{ runner.temp }}/bootstrap.log
+          path: |
+            ${{ runner.temp }}/bootstrap.log
+            ${{ runner.temp }}/memory.log
           retention-days: 3
 
   tests:
