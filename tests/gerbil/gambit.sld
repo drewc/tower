@@ -186,7 +186,7 @@
     flatanh flcos flcosh fldenominator fleven? flexpm1 flexpt flhypot flilogb flinteger? fllog1p flnumerator flodd? flscalbn flsin flsinh flsquare fltan fltanh fxandc1 fxandc2 fxbit-count fxbit-set?
     fxeqv fxeven? fxfirst-set-bit fxif fxnand fxnor fxodd? fxorc1 fxorc2 fxsquare fxwrap* fxwrap+ fxwrap- fxwrapabs fxwraparithmetic-shift fxwraparithmetic-shift-left fxwraplogical-shift-right
     fxwrapquotient fxwrapsquare get-output-vector input-port-byte-position input-port-bytes-buffered input-port-readtable integer-nth-root (rename missing:list->bits list->bits) list-set object->u8vector open-dummy
-    open-event-queue open-file open-input-vector open-output-vector open-string open-u8vector open-udp open-vector open-vector-pipe
+    open-event-queue open-file open-input-vector open-output-vector open-string open-string-pipe open-tcp-client open-tcp-server open-u8vector open-udp open-vector open-vector-pipe
     output-port-byte-position output-port-char-position output-port-line output-port-width process-times processor-id processor? random-f64vector readtable-case-conversion?
     readtable-case-conversion?-set readtable-comment-handler readtable-comment-handler-set readtable-eval-allowed? readtable-eval-allowed?-set readtable-keywords-allowed?
     readtable-keywords-allowed?-set readtable-max-unescaped-char readtable-max-unescaped-char-set readtable-max-write-length readtable-max-write-length-set readtable-max-write-level

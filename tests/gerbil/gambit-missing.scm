@@ -31,7 +31,7 @@
   (fxwrapquotient fxwrapquotient) (fxwrapsquare fxwrapsquare) (get-output-vector get-output-vector) (input-port-byte-position input-port-byte-position)
   (input-port-bytes-buffered input-port-bytes-buffered) (input-port-readtable input-port-readtable) (integer-nth-root integer-nth-root) (list-set list-set) (object->u8vector object->u8vector)
   (open-dummy open-dummy) (open-event-queue open-event-queue) (open-file open-file) (open-input-vector open-input-vector) (open-output-vector open-output-vector) (open-string open-string)
-  (open-u8vector open-u8vector) (open-udp open-udp) (open-vector open-vector)
+  (open-string-pipe open-string-pipe) (open-tcp-client open-tcp-client) (open-tcp-server open-tcp-server) (open-u8vector open-u8vector) (open-udp open-udp) (open-vector open-vector)
   (open-vector-pipe open-vector-pipe) (output-port-byte-position output-port-byte-position) (output-port-char-position output-port-char-position) (output-port-line output-port-line)
   (output-port-width output-port-width) (process-times process-times) (processor-id processor-id) (processor? processor?) (random-f64vector random-f64vector)
   (readtable-case-conversion? readtable-case-conversion?) (readtable-case-conversion?-set readtable-case-conversion?-set) (readtable-comment-handler readtable-comment-handler)
