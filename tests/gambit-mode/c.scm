@@ -35,3 +35,6 @@
 (c-define-type cell* (pointer cell (cell*) "ffi_free"))
 (define new-cell (c-lambda () cell* "___return(malloc(8));"))
 (show 7 (list (foreign? (new-cell)) (foreign? (new-cell2))))
+;; As std/ffi asks for constants: without arguments, while the module is loaded.
+(define size (##c-code "___RESULT = ___FIX(sizeof(int));"))
+(show 8 (list size ((lambda () (##c-code "___RESULT = ___FIX(3);")))))

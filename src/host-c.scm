@@ -498,7 +498,7 @@
 
 (define (emit-host-segment f)
   (let* ((segment (c-function-segment (c-of f))) (params (host-function-params f)) (n (length params))
-         (flags (host-function-flags f)) (guarded? (pair? flags)) (calls-back? (memq 'calls-back flags))
+         (flags (host-function-flags f)) (guarded? (blocks-or-calls-back? flags)) (calls-back? (memq 'calls-back flags))
          (indices (iota n)) (types (map cdr params)) (result (host-function-result f)) (base (type-base result))
          (call (string-append "call_" segment)))
     (define (numbered prefix) (lambda (i) (string-append prefix (number->string i))))

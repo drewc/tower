@@ -226,11 +226,13 @@
 
 ;; ---- define-host ------------------------------------------------------------------------------------------
 
+;; Does the call block, or call us back? The flag `at-load' says neither.
+(define (blocks-or-calls-back? flags) (or (memq 'blocking flags) (memq 'calls-back flags)))
+
 ;; Can the call be made in the middle of our code? Then during the call nothing
 ;; else happens, and its result takes a bounded amount of memory.
 (define (direct-call? f)
-  (and (not (memq 'blocking (host-function-flags f)))
-       (not (memq 'calls-back (host-function-flags f)))
+  (and (not (blocks-or-calls-back? (host-function-flags f)))
        (not (memq (type-base (host-function-result f)) '(string bytes)))))
 
 ;; Returns the operation, after telling the compiler about it.
@@ -263,7 +265,7 @@
               flags)
     (let ((flags (if (any (lambda (p) (type-is? (type-base (cdr p)) 'function)) params) (adjoin-flag 'calls-back flags) flags))
           (types (cons result (map cdr params))))
-      (host-syntax (not (and (pair? flags) (any (lambda (t) (eq? t 'any)) types)))
+      (host-syntax (not (and (blocks-or-calls-back? flags) (any (lambda (t) (eq? t 'any)) types)))
                    "`any' is not possible if the call blocks or calls back, as values may move:" signature)
       `(define (,(theirs name) ,@(map car params))
          ,(from-host result (cons (if wasm? `(lambda ,(map car params) ,body) (add-host-function! name params result flags body))
