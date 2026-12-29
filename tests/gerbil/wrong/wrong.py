@@ -6,7 +6,8 @@ The names are the export list of tests/gerbil/gambit.sld, without macros, withou
 are missing, without the names left out below, and in two lists: the ordinary names, and the ## names (many are unchecked in
 Gambit as well: for those only what happens is recorded). The program (generated here, in the scratch directory) calls every
 procedure with 0 to 4 arguments: 0 arguments once, 1 argument with each of 20 values, 2 arguments with each of the 400 pairs,
-3 and 4 arguments with 300 choices each, made by a fixed arithmetic sequence (so the same on every run). Each call is preceded
+3 and 4 arguments with 300 choices each, made by a fixed arithmetic sequence (so the same on every run). The values are made afresh by each call (a quoted list would be shared, and append! changes it).
+Each call is preceded
 by a line "index procedure value-numbers", flushed; each call runs inside a guard (an error is fine) with the current output and
 input ports replaced by string ports (so nothing reaches stdout or stdin). When the process dies or a call does not return
 within 2 seconds, the driver notes the call that was last announced, and goes on with the next one, in a new process.
@@ -38,7 +39,7 @@ PER_PROC = 1021                       # calls per procedure: 1 + 20 + 400 + 300 
 ENDLESS = 2.0                         # seconds without a new call announced: endless
 
 # The values, in the order of wrong-val: text as written in the program, and the same text for the report.
-VALUES = ["5", "-1", "1.5", "(expt 10 40)", "'a", '"abc"', "#\\a", "#t", "'()", "'(1 2)", "'(1 . 2)", "(vector 1 2)",
+VALUES = ["5", "-1", "1.5", "(expt 10 40)", "'a", '(string-copy "abc")', "#\\a", "#t", "'()", "(list 1 2)", "(cons 1 2)", "(vector 1 2)",
           "(u8vector 1 2)", "(lambda (x) x)", "(make-table)", '(open-input-string "abc")', "(make-wrong-point 1)",
           "(make-mutex)", "(make-thread (lambda () 1))", "(void)"]
 
@@ -46,7 +47,7 @@ LEFT_OUT_PATTERNS = [
     (r"file|director|dir|path|delete|rename|create|touch|chmod|chown|unlink|mkdir|rmdir|(^|-)copy-", "files, directories, paths"),
     (r"process|shell|command|exec|spawn|fork|system|run|child", "runs programs or commands"),
     (r"exit|abort|halt|quit|emergency", "ends the process"),
-    (r"sleep|join|wait|receive|timeout|terminate|interrupt|(^|-)lock", "blocks, or changes other threads"),
+    (r"sleep|join|wait|receive|mailbox|timeout|terminate|interrupt|(^|-)lock", "blocks, or changes other threads"),
     (r"signal|kill|alarm", "sends signals"),
     (r"tcp|socket|udp|host|server|client|http|url|address|network", "opens network connections"),
     (r"eval|load|compile|include|interpret|repl", "runs code, or reads standard input"),
