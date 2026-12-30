@@ -3,7 +3,7 @@
 cd "$(dirname "$0")" || exit 1
 root=$(cd ../.. && pwd); tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT; trap 'exit 1' HUP INT TERM
-cp gambit*.s* known-texts.scm texts-two.scm texts-csp.scm texts-eval.scm js-forms.scm js-memory.scm js-race.scm js-heap.scm js-turns.scm js-input.scm js-await.scm js-bytes.scm js-modules.scm "$tmp"
+cp gambit*.s* known-texts.scm texts-two.scm texts-csp.scm texts-eval.scm js-forms.scm js-memory.scm js-race.scm js-heap.scm js-turns.scm js-input.scm js-await.scm js-bytes.scm js-modules.scm js-startup.scm "$tmp"
 (cd "$tmp" && "$root/build/tower-r7rs" --gambit known-texts.scm --library "$root/lib/" --wasm -o known-texts.wasm) || exit 1
 out=$(node "$root/runtime/wasm/tower.js" "$tmp/known-texts.wasm"); status=$?
 echo "$out" | tail -n 20
@@ -58,6 +58,11 @@ fi
 modules() { timeout 60 node "$root/runtime/wasm/tower.js" "$tmp/js-modules.wasm" 2>&1; }
 if modules | cmp -s - js-modules.out; then echo "modules of an app: ok"
 else echo "modules of an app: FAILED"; modules; exit 1; fi
+# The event loop has turns while the top levels run
+(cd "$tmp" && "$root/build/tower-r7rs" --gambit js-startup.scm --library "$root/lib/" --wasm -o js-startup.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
+startup() { timeout 60 node "$root/runtime/wasm/tower.js" "$tmp/js-startup.wasm" 2>&1; }
+if startup | cmp -s - js-startup.out; then echo "turns while the program starts: ok"
+else echo "turns while the program starts: FAILED"; startup; exit 1; fi
 # What JavaScript and the program hold of each other is released, and only then
 (cd "$tmp" && "$root/build/tower-r7rs" --gambit js-memory.scm --library "$root/lib/" --wasm -o js-memory.wasm 2>warnings) || { cat "$tmp/warnings"; exit 1; }
 if timeout 300 node --max-old-space-size=200 "$root/runtime/wasm/tower.js" "$tmp/js-memory.wasm" >"$tmp/memory.out" 2>&1; then echo "what JavaScript holds is released: ok"
