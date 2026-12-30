@@ -259,7 +259,7 @@
 
 ;; Processes as Unix has them, with node's child_process, which is only loaded when the first one is wanted. They run while we do, and whoever reads waits as for any
 ;; promise. Their pipes have numbers from 4194304 on. #f where there is no child_process, as in a browser.
-(define js-process-functions "
+(define (js-process-functions) "
 (() => {
   const cp = globalThis.process?.getBuiltinModule?.('node:child_process');
   if (!cp) return false;
@@ -333,7 +333,7 @@
 })()")
 (define js-process-table 'unknown)
 (define (js-processes)
-  (if (eq? js-process-table 'unknown) (set! js-process-table (js-inline-expression (string-append "@host2scm@(" js-process-functions ")"))))
+  (if (eq? js-process-table 'unknown) (set! js-process-table (js-inline-expression (string-append "@host2scm@(" (js-process-functions) ")"))))
   js-process-table)
 (define (js-process k . arguments) (apply (vector-ref (js-processes) k) arguments))
 (define (launch-process arguments environment own directory redirect)
