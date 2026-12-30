@@ -4,7 +4,7 @@ name: gerbil
 
 on:
   push:
-    branches: [gerbil-ci]
+    branches: [gerbil-ci, gambit-full-jsfast]
   workflow_dispatch:
 
 permissions:
