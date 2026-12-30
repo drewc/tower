@@ -1,0 +1,91 @@
+# Where does node on arm64 crash on a return_call (is_int9)? A probe, on its own branch.
+name: arm-probe
+on:
+  push:
+    branches: ['arm-probe']
+permissions:
+  contents: read
+env:
+  GERBIL_WEB_REV: 72a47718ae93d1f6855293133097aed9d957b508
+jobs:
+  limit:
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22', '24', 'latest']
+    name: limit node ${{ matrix.node }} arm64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: node tests/wasm/arm/limit.js
+  chromium:
+    name: limit Chromium arm64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: |
+          corepack enable
+          mkdir "$RUNNER_TEMP/pw" && cp tests/wasm/arm/*.js "$RUNNER_TEMP/pw/" && cd "$RUNNER_TEMP/pw" && echo '{"private":true}' > package.json
+          pnpm add playwright@1.66.1 && pnpm exec playwright install --with-deps chromium && node page.js
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container:
+      image: archlinux:latest
+      options: --privileged --init
+    steps:
+      - name: Packages
+        run: pacman -Syu --noconfirm --needed base-devel git python nodejs npm zstd
+      - uses: actions/checkout@v4
+      - name: Gerbil's runtime sources
+        run: |
+          git clone -q --filter=blob:none --no-checkout https://git.cons.io/mighty-gerbils/gerbil.git gerbil-src
+          cd gerbil-src && git sparse-checkout set src/bootstrap && git checkout -q "$GERBIL_WEB_REV"
+      - name: Make
+        run: |
+          make -j4
+          bin/tower --wasm --core --strict --level small src/r7rs-main.scm -o build/compiler.wasm
+      - name: The package, and what it is tried with
+        run: |
+          SCM=$PWD/tests/gerbil/web/smoke/scm GERBIL=$PWD/gerbil-src sh tests/gerbil/web/wasm.sh out/wasm
+          GERBIL=$PWD/gerbil-src sh tests/gerbil/web/npm/build.sh out/wasm build/compiler.wasm
+          mkdir -p smoke
+          cp -r tests/gerbil/web/npm/package.json tests/gerbil/web/npm/index.js tests/gerbil/web/npm/dist smoke/
+          cp -r tests/gerbil/web/smoke/smoke.mjs tests/gerbil/web/smoke/modules tests/gerbil/web/smoke/std smoke/
+          cp -r gerbil-src/src/bootstrap/gerbil/runtime smoke/runtime
+          node smoke/smoke.mjs smoke smoke made
+          cp made/sha256 smoke/expected.sha256
+      - uses: actions/cache/save@v4
+        with:
+          path: smoke
+          key: web-smoke-${{ github.sha }}
+          enableCrossOsArchive: true
+
+  smoke:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.24.0', '22', '24', 'latest']
+    name: smoke node ${{ matrix.node }} arm64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: actions/cache/restore@v4
+        with:
+          path: smoke
+          key: web-smoke-${{ github.sha }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - run: node smoke/smoke.mjs smoke smoke made-node smoke/expected.sha256
