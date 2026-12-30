@@ -84,6 +84,7 @@ compiler=${TOWER_COMPILER:-$root/build/tower-compiler}
 # Our static data are full of addresses. The loader has to be told where: in 24 bytes for each of them, or like this
 # in a small fraction of it. LDFLAGS comes later, so it can say -Wl,-z,nopack-relative-relocs.
 relocations=-Wl,-z,pack-relative-relocs
+[ ! -f "$root/build/no-relr" ] || relocations=      # a linker that only warns that it cannot do this: see the Makefile
 # What a program does not use of the library stays out: docs/RUNTIME.md, "What gets into an executable".
 # It leaves the entries of dropped code in .debug_frame, which is small if it is compressed.
 collect=-Wl,-z,start-stop-gc,--gc-sections,--compress-debug-sections=zlib       # one word, -z first: src/run.scm knows it

@@ -127,7 +127,7 @@ TOWERDIR ?= $(PREFIX)/lib/tower
 install: all
 	mkdir -p "$(DESTDIR)$(PREFIX)/bin" $(patsubst %,"$(DESTDIR)$(TOWERDIR)/%",bin build lib runtime src)
 	cp -p bin/tower "$(DESTDIR)$(TOWERDIR)/bin"
-	cp -p build/tower-compiler build/tower-r7rs build/version build/about build/runtime.a "$(DESTDIR)$(TOWERDIR)/build"
+	cp -p build/tower-compiler build/tower-r7rs build/version build/about build/runtime.a $(wildcard build/no-relr) "$(DESTDIR)$(TOWERDIR)/build"
 	cp -R lib/. "$(DESTDIR)$(TOWERDIR)/lib"
 	cp -R runtime/c runtime/wasm "$(DESTDIR)$(TOWERDIR)/runtime"
 	cp src/cfg.html "$(DESTDIR)$(TOWERDIR)/src"
@@ -152,6 +152,9 @@ build/seed: seed/seed.c | build
 build/runtime.a: $(RUNTIME:%=build/%.o)
 	rm -f $@
 	ar rcs $@ $^
+	@# The GNU ld of some systems, as binutils 2.42 on ARM64, does not pack relative relocations, and says so at every link: then we do not ask for it
+	@if LC_ALL=C $(CC) -Wl,-z,pack-relative-relocs -shared -x c /dev/null -o build/relr.so 2>&1 | grep -q 'pack-relative-relocs ignored'; \
+	    then : >build/no-relr; else rm -f build/no-relr; fi; rm -f build/relr.so
 
 # The runtime for `tower explore`: docs/REPLAY.md.
 build/explore.a: $(RUNTIME:%=build/%.explore.o) build/explore.explore.o

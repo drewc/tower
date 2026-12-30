@@ -117,10 +117,12 @@
                     (load-shared (string-append directory "module.so"))))))
     (set! loaded-units (append (map unit-version units) loaded-units))
     result))
+(define (relative-relocations)             ; as bin/tower has it
+  (if (file-exists? (string-append library-directory "../build/no-relr")) "" " -Wl,-z,pack-relative-relocs"))
 (define (shared-object program units directory name shell kept)       ; name.c, name.o and name.so; for the rest see compile-object
   (define file (string-append directory name))
   (define (so-from source)
-    (string-append (compiler-command) " -shared -Wl,-z,pack-relative-relocs " (quoted (string-append file source)) (object-files (map unit-path units))
+    (string-append (compiler-command) " -shared" (relative-relocations) " " (quoted (string-append file source)) (object-files (map unit-path units))
                    " -o " (quoted (string-append file ".so")) (link-options units)))
   (write-c program (string-append file ".c") (map unit-name units))
   (if count-tests?
