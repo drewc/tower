@@ -79,11 +79,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: x86-64, image: "ubuntu:22.04", cc: clang-15 }
-          - { arch: x86-64, image: "ubuntu:24.04", cc: clang-16 }
-          - { arch: x86-64, image: "ubuntu:24.04", cc: clang-17 }
+          # clang 15 to 17 do not know -std=gnu23
           - { arch: x86-64, image: "ubuntu:24.04", cc: clang-18 }
-          - { arch: x86-64, image: "ubuntu:25.04", cc: clang-19 }
           - { arch: x86-64, image: "ubuntu:25.04", cc: clang-20 }
           - { arch: arm64, image: "ubuntu:24.04", cc: clang-18 }
           - { arch: arm64, image: "ubuntu:25.04", cc: clang-20 }
@@ -94,7 +91,8 @@ jobs:
       - name: Packages
         run: |
           apt-get update -q
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q ${{ matrix.cc }} make binutils git python3 libc6-dev
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q ${{ matrix.cc }} make binutils git python3 libc6-dev nodejs openssl libssl-dev libsqlite3-dev zlib1g-dev libcrypt-dev zstd gdb procps iproute2 locales
+          sed -i 's/^# *en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen
           $CC --version
           printf '#if __has_attribute(preserve_none)\nyes\n#else\nno\n#endif\n' | $CC -E -P -x c - | sed 's/^/preserve_none: /'
       - uses: actions/checkout@v4
@@ -114,6 +112,7 @@ jobs:
           (display (guard (e (#t (error-object-message e))) (car 5))) (newline)
           END
           bin/tower fib.scm -o fib && time ./fib && ls -l fib
+        shell: bash
       - name: Tests
-        run: make -k -j4 CC=$CC check-compiler check-library check-r7rs check-threads check-low check-numbers > log 2>&1 || { grep -nE "FAIL|\*\*\*|rror:" log | head -n 60; tail -n 30 log; exit 1; }
+        run: make -k -j4 CC=$CC check-library check-seed check-threads check-smp check-compiler check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-debug > log 2>&1 || { grep -nE "FAIL|\*\*\*|rror:" log | head -n 60; tail -n 30 log; exit 1; }
         shell: bash
