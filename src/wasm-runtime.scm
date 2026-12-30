@@ -24,6 +24,7 @@
 (define wasm-max-more 1048576)                ; arguments. Memory that nobody touches costs nothing
 (define wasm-base (+ wasm-more-base (* 8 wasm-max-more)))
 (define wasm-first-space #x200000)            ; bytes; spaces grow with what is alive. A page has two, and most keep little
+(define wasm-large-space #x10000000)         ; a space from this size on grows with care: there is no room for waste below 4 GB
 (define wasm-held-back (quotient wasm-first-space 32))       ; of a space: for the handler of the error that memory is full
 (define wasm-roots 1024)                      ; where $collect puts the values of globals
 
@@ -365,17 +366,26 @@
                  (call $add (i ,wasm-others) (global.get thread))
                  (return_call $schedule hp)))))
        ,(wasm-return-word '(l #x35)))
-     ($collect ((sp i) (hp i) (bytes i)) "" ((n i) (alive i) (new i) (old i) (old-size i) (failed i) (end i) (free L) (from L) (from-end L))
+     ($collect ((sp i) (hp i) (bytes i)) "" ((n i) (alive i) (new i) (old i) (old-size i) (failed i) (end i) (last i) (free L) (from L) (from-end L))
        ,@(if (null? js-functions) '() '((global.set crowded (i 0))))
        (set n (i32.sub (global.get high) sp))
        (set old-size (global.get size))
        (set old (select (global.get space) (global.get spare) (i32.lt_u (global.get space) (global.get spare))))      ; the lower one
-       (if (i32.gt_u (global.get wanted) old-size)
-           ((if (choose i (i32.lt_u old-size (i #x3FF00000)) (i32.eq (i32.add old (i32.shl old-size (i 1))) (i32.shl (memory.size) (i 16))) (i 0))
+       ;; A large pair of spaces, last in memory, grows where it is, and by no more than is wanted: beside it there would be room for no other. That
+       ;; works if what is alive is in the lower one; if not, this collection brings it there, and the next one grows.
+       (if (i32.and (i32.ge_u old-size (i ,wasm-large-space)) (i32.eq (i32.add old (i32.shl old-size (i 1))) (i32.shl (memory.size) (i 16))))
+           ((set last (i 1))))
+       (if (i32.and (i32.gt_u (global.get wanted) old-size) (i32.eqz (i32.and last (i32.ne (global.get space) old))))
+           ((if (i32.or last (choose i (i32.lt_u old-size (i #x3FF00000)) (i32.eq (i32.add old (i32.shl old-size (i 1))) (i32.shl (memory.size) (i 16))) (i 0)))
                 ((set end (i32.shl old-size (i 1)))
                  (if (i32.lt_u end (global.get wanted)) ((set end (global.get wanted))))
-                 (if (call $more-memory (i32.shl (i32.sub end old-size) (i 1)))
-                     ((set new old) (global.set wanted end)))))
+                 (if last
+                     ((set end (global.get wanted))              ; and no further than memory goes
+                      (if (i32.gt_u end (i32.shr_u (i32.sub (i -65536) old) (i 1)))
+                          ((set end (i32.and (i32.shr_u (i32.sub (i -65536) old) (i 1)) (i -65536)))))))
+                 (if (i32.gt_u end old-size)
+                     ((if (call $more-memory (i32.shl (i32.sub end old-size) (i 1)))
+                          ((set new old) (global.set wanted end)))))))
             (if (i32.eqz new) ((set new (call $more-memory (i32.shl (global.get wanted) (i 1))))))
             (if (i32.eqz new)            ; then all that is left, if that is worth it
                 ((set failed (i 1))
@@ -412,7 +422,13 @@
        ;; If more than 3/8 of a space is alive, it should be three times as large as that: a collection then takes about as long as filling the rest.
        (set new (global.get size))
        (global.set wanted new)
-       (if (i32.gt_u alive (i32.mul (i32.shr_u new (i 3)) (i 3)))
+       ;; A large one, if half of it is alive: twice that, or half as large again, whichever is more.
+       (if (i32.ge_u new (i ,wasm-large-space))
+           ((if (i32.gt_u alive (i32.shr_u new (i 1)))
+                ((global.set wanted (choose i (i32.gt_u alive (i #x3FF00000)) (i #x7FE00000) (i32.and (i32.add (i32.shl alive (i 1)) (i 65535)) (i -65536))))
+                 (set new (i32.add new (i32.shr_u new (i 1))))
+                 (if (i32.lt_u (global.get wanted) new) ((global.set wanted (choose i (i32.gt_u new (i #x7FE00000)) (i #x7FE00000) new))))))))
+       (if (i32.and (i32.lt_u new (i ,wasm-large-space)) (i32.gt_u alive (i32.mul (i32.shr_u new (i 3)) (i 3))))
            ((global.set wanted (choose i (i32.or (i32.gt_u alive (i #x2A000000)) (i32.gt_u new (i #x3FF00000))) (i #x7FE00000)
                                        (i32.and (i32.add (i32.mul alive (i 3)) (i 65535)) (i -65536))))
             (if (choose i (i32.le_u new (i #x3FF00000)) (i32.lt_u (global.get wanted) (i32.shl new (i 1))) (i 0)) ((global.set wanted (i32.shl new (i 1)))))))
