@@ -1,149 +1,47 @@
-# Only on the branch gambit-try-clang: the native parts of try.yml with clang in place of gcc, the oldest clang that works, and ARM64.
-name: try-clang
+# Only on the branch gambit-try-mac: how far do the native parts of Tower get on macOS with Apple's clang?
+name: try-mac
 
 on:
   push:
-    branches: ["gambit-try-clang"]
+    branches: ["gambit-try-mac"]
 
 permissions:
   contents: read
 
-concurrency:
-  group: try-${{ github.ref }}
-  cancel-in-progress: true
-
-env:
-  GERBIL_REV: 8961fd2bf
-  LANG: en_US.UTF-8
-  ENGINE: node
-  CC: clang
-
 jobs:
-  clang:
-    name: ${{ matrix.part }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    container:
-      image: archlinux:latest
-      options: --privileged --init
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - part: gambit
-            run: make -k -j2 CC=clang check-gambit-same check-gambit-mode && tests/gerbil/known-texts.sh
-          - part: wrong
-            run: tests/gerbil/wrong/wrong.py --jobs 4
-          - part: smp
-            run: tests/gerbil/smp/smp.py
-          - part: gerbil
-            run: GERBIL=$GITHUB_WORKSPACE/gerbil-src STEPS="gerbil" sh tests/gerbil/bootstrap.sh $GITHUB_WORKSPACE/out
-          - part: compiler
-            run: make -k -j4 CC=clang check-compiler
-          - part: rest
-            run: make -k -j4 CC=clang check-library check-seed check-threads check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-debug check-schedules check-replay
-    steps:
-      - name: Packages
-        run: |
-          pacman -Syu --noconfirm --needed base-devel clang git python nodejs npm sqlite openssl zlib util-linux procps-ng inetutils iproute2 libxcrypt zstd gdb
-          sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen
-          clang --version
-      - uses: actions/checkout@v4
-      - name: Gerbil's sources
-        if: matrix.part == 'gerbil'
-        run: |
-          git clone -q --filter=blob:none --no-checkout https://git.cons.io/mighty-gerbils/gerbil.git gerbil-src
-          cd gerbil-src && git sparse-checkout set src/bootstrap src/gerbil src/build && git checkout -q "$GERBIL_REV"
-      - name: Make
-        run: make -j4 CC=clang
-      - name: Check
-        run: |
-          status=0; { ${{ matrix.run }}; } > "$RUNNER_TEMP/log" 2>&1 || status=$?
-          grep -nE "FAIL|\*\*\*|rror:" "$RUNNER_TEMP/log" | head -n 80 || true; tail -n 60 "$RUNNER_TEMP/log"; exit $status
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: log-${{ matrix.part }}
-          path: ${{ runner.temp }}/log
-          retention-days: 3
-
-  # Does it build and prove itself, what is preserve_none, how large and fast is a program
-  versions:
-    name: ${{ matrix.cc }} ${{ matrix.image }} ${{ matrix.arch }}
-    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
-    timeout-minutes: 45
-    container:
-      image: ${{ matrix.image }}
-      options: --privileged --init
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # clang 15 to 17 do not know -std=gnu23
-          - { arch: x86-64, image: "ubuntu:24.04", cc: clang-18 }
-          - { arch: x86-64, image: "ubuntu:25.04", cc: clang-20 }
-          - { arch: arm64, image: "ubuntu:24.04", cc: clang-18 }
-          - { arch: arm64, image: "ubuntu:25.04", cc: clang-20 }
-          - { arch: arm64, image: "ubuntu:25.10", cc: gcc-15 }
-    env:
-      CC: ${{ matrix.cc }}
-    steps:
-      - name: Packages
-        run: |
-          apt-get update -q
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q ${{ matrix.cc }} make binutils git python3 libc6-dev nodejs openssl libssl-dev libsqlite3-dev zlib1g-dev libcrypt-dev zstd gdb procps iproute2 locales
-          sed -i 's/^# *en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen
-          $CC --version
-          printf '#if __has_attribute(preserve_none)\nyes\n#else\nno\n#endif\n' | $CC -E -P -x c - | sed 's/^/preserve_none: /'
-      - uses: actions/checkout@v4
-      - name: Make
-        run: make -j4 CC=$CC 2>&1 | tail -n 40; test -x build/tower-r7rs
-        shell: bash
-      - name: A program
-        run: |
-          cat > fib.scm <<'END'
-          (define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
-          (define (tree n) (if (= n 0) '() (cons (tree (- n 1)) (tree (- n 1)))))
-          (define (count t) (if (null? t) 1 (+ (count (car t)) (count (cdr t)))))
-          (display (fib 35)) (newline)
-          (display (let loop ((i 0) (a 0)) (if (< i 30) (loop (+ i 1) (+ a (count (tree 18)))) a))) (newline)
-          (display (expt 3 200)) (newline)
-          (display (call-with-current-continuation (lambda (k) (dynamic-wind (lambda () #f) (lambda () (k 'out)) (lambda () (display "after "))))))  (newline)
-          (display (guard (e (#t (error-object-message e))) (car 5))) (newline)
-          END
-          bin/tower fib.scm -o fib && time ./fib && ls -l fib
-        shell: bash
-      - name: Tests
-        run: make -k -j4 CC=$CC check-library check-seed check-threads check-smp check-compiler check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-debug > log 2>&1 || { grep -nE "FAIL|\*\*\*|rror:" log > found; head -n 60 found; tail -n 30 log; exit 1; }
-        shell: bash
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: log-${{ matrix.cc }}-${{ matrix.arch }}
-          path: log
-          retention-days: 3
-
-  # What Apple's clang has: its version, the two attributes, and whether a jump between them compiles
   apple:
-    name: ${{ matrix.image }}
-    runs-on: ${{ matrix.image }}
-    timeout-minutes: 10
+    name: Xcode ${{ matrix.xcode }}
+    runs-on: macos-26
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        image: [macos-15, macos-26]
+        xcode: ["26.3", "26.4"]
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
     steps:
+      - uses: actions/checkout@v4
       - name: What there is
         run: |
-          cat > a.c <<'END'
-          #define CONVENTION __attribute__((preserve_none))
-          typedef CONVENTION long (*f)(long *, long *, long);
-          CONVENTION long g(long *sp, long *hp, long x);
-          CONVENTION long h(long *sp, long *hp, long x) { __attribute__((musttail)) return g(sp, hp + 1, x); }
-          END
-          for x in $(ls -d /Applications/Xcode*.app | sort -u); do
-            export DEVELOPER_DIR=$x/Contents/Developer
-            echo "== $x: $(xcrun clang --version | head -1)"
-            printf '__has_attribute(preserve_none) __has_attribute(musttail)\n' | xcrun clang -E -P -x c - 
-            xcrun clang -Werror -O2 -S a.c -o a.s && echo "preserve_none with musttail compiles"
-          done 2>&1 || true
+          clang --version
+          which gmake || brew install make
+      - name: Make, as far as it gets
+        run: |
+          export PATH="$(brew --prefix make)/libexec/gnubin:$PATH"
+          make -k -j3 CC=clang > make.log 2>&1 || true
+          grep -nE "error:|\*\*\*" make.log | head -n 60; tail -n 15 make.log
+      - name: The runtime, file by file
+        run: |
+          for f in runtime/c/*.c; do
+            n=$(clang -std=gnu23 -O2 -fsyntax-only -ferror-limit=0 $f 2> e.log; grep -c "error:" e.log); echo "== $f: $n errors"
+            grep "error:" e.log | sed 's/^[^ ]*: error: //' | sort | uniq -c | sort -rn | head -n 12
+          done
+      - name: What the compiler writes, from the seed
+        run: |
+          mkdir -p build && clang -std=gnu11 -O2 seed/seed.c -o build/seed -lm && build/seed src/main.scm --small src/main.scm --strict --library lib/ -o build/stage1.c || exit 0
+          clang -std=gnu23 -O1 -ferror-limit=0 -Iruntime/c -c build/stage1.c -o stage1.o 2> e.log; grep -c "error:" e.log
+          grep "error:" e.log | sed 's/^[^ ]*: error: //' | sort | uniq -c | sort -rn | head -n 20
+      - name: The checks
+        run: |
+          export PATH="$(brew --prefix make)/libexec/gnubin:$PATH"
+          if [ -x build/tower-r7rs ]; then make -k -j3 CC=clang check > check.log 2>&1 || true; grep -nE "FAIL|\*\*\*|rror:" check.log | head -n 60; tail -n 30 check.log; else echo "not built: no checks"; fi
