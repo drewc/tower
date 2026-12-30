@@ -122,3 +122,28 @@ jobs:
           name: log-${{ matrix.cc }}-${{ matrix.arch }}
           path: log
           retention-days: 3
+
+  # What Apple's clang has: its version, the two attributes, and whether a jump between them compiles
+  apple:
+    name: ${{ matrix.image }}
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [macos-15, macos-26]
+    steps:
+      - name: What there is
+        run: |
+          cat > a.c <<'END'
+          #define CONVENTION __attribute__((preserve_none))
+          typedef CONVENTION long (*f)(long *, long *, long);
+          CONVENTION long g(long *sp, long *hp, long x);
+          CONVENTION long h(long *sp, long *hp, long x) { __attribute__((musttail)) return g(sp, hp + 1, x); }
+          END
+          for x in $(ls -d /Applications/Xcode*.app | sort -u); do
+            export DEVELOPER_DIR=$x/Contents/Developer
+            echo "== $x: $(xcrun clang --version | head -1)"
+            printf '__has_attribute(preserve_none) __has_attribute(musttail)\n' | xcrun clang -E -P -x c - 
+            xcrun clang -Werror -O2 -S a.c -o a.s && echo "preserve_none with musttail compiles"
+          done 2>&1 || true
