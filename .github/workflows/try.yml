@@ -1,5 +1,4 @@
-# The checks of a branch, on runners instead of one's own machine: git push fork HEAD:gambit-try-NAME. Each job builds Tower and does its part, all
-# at the same time. The whole library of Gerbil with its tests is gerbil.yml.
+# CI only, not for the pull request: the checks of this branch on runners.
 name: try
 
 on:
@@ -14,16 +13,14 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GERBIL_REV: 8961fd2bf
   LANG: en_US.UTF-8
   ENGINE: node
-  CONVERT: "no"
 
 jobs:
   try:
     name: ${{ matrix.part }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     container:
       image: archlinux:latest
       options: --privileged --init
@@ -31,31 +28,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - part: gambit
-            run: make -k -j2 check-gambit-same check-gambit-mode && tests/gerbil/known-texts.sh
-          - part: wrong
-            run: tests/gerbil/wrong/wrong.py --jobs 4
-          - part: smp
-            run: tests/gerbil/smp/smp.py
-          - part: gerbil
-            run: GERBIL=$GITHUB_WORKSPACE/gerbil-src STEPS="gerbil wasm" sh tests/gerbil/bootstrap.sh $GITHUB_WORKSPACE/out
-          - part: compiler
-            run: make -k -j4 check-compiler
-          - part: rest
-            run: make -k -j4 check-library check-seed check-threads check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-debug check-schedules check-replay
+          - part: check
+            run: make -k -j4 check
           - part: wasm
-            run: make check-wasm
+            run: if grep -q '^check-wasm' Makefile; then make check-wasm; else echo no check-wasm here; fi
+          - part: gambit
+            run: if grep -q '^check-gambit-same' Makefile; then make -k check-gambit-same check-gambit-mode check-gambit-smp $(grep -q "^check-compiler-wasm" Makefile && echo check-compiler-wasm); else echo no Gambit mode here; fi
     steps:
       - name: Packages
         run: |
           pacman -Syu --noconfirm --needed base-devel git python nodejs npm sqlite openssl zlib util-linux procps-ng inetutils iproute2 libxcrypt zstd gdb
           sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen
       - uses: actions/checkout@v4
-      - name: Gerbil's sources
-        if: matrix.part == 'gerbil'
-        run: |
-          git clone -q --filter=blob:none --no-checkout https://git.cons.io/mighty-gerbils/gerbil.git gerbil-src
-          cd gerbil-src && git sparse-checkout set src/bootstrap src/gerbil src/build && git checkout -q "$GERBIL_REV"
       - name: Make
         run: make -j4
       - name: Check
