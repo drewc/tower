@@ -201,6 +201,31 @@ typedef CONVENTION word segment_type(REGISTERS);
 #endif
 
 #define GOTO  __attribute__((musttail)) return
+/* Functions d_... call each other with `musttail' in tail position. clang takes it only between functions with the same parameters,
+** so with it each has as many words as any may have (direct-args in src/direct.scm), and calls pass zeros for the rest. */
+#ifdef __clang__
+# define DIRECT_PAD1  , word unused1_
+# define DIRECT_PAD2  DIRECT_PAD1, word unused2_
+# define DIRECT_PAD3  DIRECT_PAD2, word unused3_
+# define DIRECT_PAD4  DIRECT_PAD3, word unused4_
+# define DIRECT_PAD5  DIRECT_PAD4, word unused5_
+# define DIRECT_FILL1 , 0
+# define DIRECT_FILL2 , 0, 0
+# define DIRECT_FILL3 , 0, 0, 0
+# define DIRECT_FILL4 , 0, 0, 0, 0
+# define DIRECT_FILL5 , 0, 0, 0, 0, 0
+#else
+# define DIRECT_PAD1
+# define DIRECT_PAD2
+# define DIRECT_PAD3
+# define DIRECT_PAD4
+# define DIRECT_PAD5
+# define DIRECT_FILL1
+# define DIRECT_FILL2
+# define DIRECT_FILL3
+# define DIRECT_FILL4
+# define DIRECT_FILL5
+#endif
 
 /* Jump to a segment with n arguments in registers. S is what to put in `self`: a closure, or UNUSED. The arguments are
 ** evaluated first: one that is a FLO may move hp, and C does not say in which order the arguments of a call are read. */

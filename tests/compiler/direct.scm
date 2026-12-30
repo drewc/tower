@@ -11,6 +11,12 @@
       (begin (set! failures (+ failures 1)) (write (list name 'got got 'wanted wanted)) (newline))))
 (define (message thunk) (try thunk condition->string))
 
+;; ---- Tail calls between direct functions of different arity: millions of them take no stack of C.
+(define (ping n a b) (if (= n 0) (+ a b) (pong (- n 1) (+ a 1))))
+(define (pong n a) (if (= n 0) a (ping (- n 1) a 0)))
+(define (tree-of-pings n long) (if (< n 2) (ping long 0 0) (+ (tree-of-pings (- n 1) long) (tree-of-pings (- n 2) long))))
+(check 'ping-pong (tree-of-pings 3 (string->number "10000000")) 15000000)
+
 ;; ---- Numbers: fixnums, flonums, those that need a box, overflow, errors. Known only at run time.
 (define numbers (map string->number '("0" "20" "20." "1e300" "1152921504606846975")))
 (define zero (car numbers))

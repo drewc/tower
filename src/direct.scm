@@ -239,9 +239,13 @@
     (emit-op x s)
     (emit-direct rest (or tested? effect?) (or space? allocates?))))
 
+;; clang takes `musttail' only between functions with the same parameters: with it, all have the most that there are (DIRECT_PAD in vm.h).
+(define (direct-pad macro count)
+  (if (< count direct-args) (string-append " " macro (number->string (- direct-args count))) ""))
+
 (define (direct-call-c f sp args)
-  (string-append (direct-name (cadr f))
-                 "(" (commas (cons sp (append (if (pair? (cddr f)) (list (atom-c (caddr f))) '()) (map atom-c args)))) ")"))
+  (let ((all (append (if (pair? (cddr f)) (list (atom-c (caddr f))) '()) (map atom-c args))))
+    (string-append (direct-name (cadr f)) "(" (commas (cons sp all)) (direct-pad "DIRECT_FILL" (length all)) ")")))
 
 (define (emit-direct-call x t saved)     ; saved: what the frame would hold, in C
   (let ((r (if x (var-c x) (string-append "r" (number->string (next-temporary))))) (n (length saved)) (back (return-c (return-segment t) (list-ref t 5) (list-tail t 6))))
@@ -287,7 +291,8 @@
   (define self (if closure? "self" "NOTHING"))
   (define args (append (if closure? '("self") '()) (map var-c params)))
   (define declaration
-    (string-append "word " (direct-name label) "(" (commas (cons "word *sp" (map (lambda (a) (string-append "word " a)) args))) ")"))
+    (string-append "word " (direct-name label) "(" (commas (cons "word *sp" (map (lambda (a) (string-append "word " a)) args)))
+                   (direct-pad "DIRECT_PAD" (length args)) ")"))
   (set! direct-label label) (set! direct-start start) (set! direct-params params)
   (set! direct-self closure?) (set! start-used? #f)
   (define-inline! (named-direct label) (string-append "inline " declaration)
@@ -303,6 +308,6 @@
     (set! current-stop (list "recursive"))
     (emit-leaves body)
     (set! current-stop #f)
-    (emit "  recursive:\n    TRY_DIRECT(" (direct-name label) "(" (commas (cons "sp" args)) "));\n")
+    (emit "  recursive:\n    TRY_DIRECT(" (direct-name label) "(" (commas (cons "sp" args)) (direct-pad "DIRECT_FILL" (length args)) "));\n")
     (emit-jump start "self" (map var-c params))
     (emit "}\n")))
