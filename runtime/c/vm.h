@@ -614,15 +614,21 @@ word *rt_drop_note(word *sp);
     (hp[0] = HEADER(kind, n), x = TAG_PTR(hp, TAG_OBJECT), hp += (n) + 1, CHECK_SPACE())
 #define INIT(x, i, v)        (UNTAG_PTR(x, TAG_OBJECT)[(i) + 1] = (v))  /* field i, from 0 */
 
-/* A double as a value. It is boxed only if its exponent is extreme. */
+/* A double as a value. It is boxed only if its exponent is extreme. The box is taken by a function: two FLO may be in one argument
+** list, and C lets two changes of hp there be made at once, but not two calls. */
+static inline __attribute__((always_inline)) word box_flonum(word **at, double d)
+{
+    word *p = *at;
+    p[0] = HEADER(KIND_FLONUM, 1);
+    memcpy(p + 1, &d, 8);
+    *at = p + 2;
+    return TAG_PTR(p, TAG_OBJECT);
+}
 #define FLO(d)                                                            \
     __extension__({                                                       \
         double d_ = (d); word w_ = flonum_encode(d_);                     \
         if (UNLIKELY(!IS_FLONUM_WORD(w_))) {                              \
-            hp[0] = HEADER(KIND_FLONUM, 1);                               \
-            memcpy(hp + 1, &d_, 8);                                       \
-            w_ = TAG_PTR(hp, TAG_OBJECT);                                 \
-            hp += 2;                                                      \
+            w_ = box_flonum(&hp, d_);                                     \
             CHECK_SPACE();                                                \
         }                                                                 \
         w_; })
