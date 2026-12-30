@@ -43,6 +43,9 @@
 (define wasm-cold-names #f)              ; --cold file: the names of the procedures that are not cold
 (define wasm-cold-record? #f)            ; --cold-record: the program notes which run
 (define wasm-output-name #f)             ; of the program: the cold file is beside it
+(define wasm-hashed-names? #f)           ; --hashed-names (src/driver.scm)
+(define wasm-files-written '())          ; beside the first file
+(define (wasm-note-file! path) (set! wasm-files-written (cons path wasm-files-written)) path)
 ;; --backtraces: where what only backtraces and the names of procedures need is, that is, descriptions, the code table and their names. #f or
 ;; `inline' (full): in the program; `file' (separate): in a file of its own beside it, fetched when it is first needed; `none': nowhere.
 ;; See `For debuggers' in backend-wasm.scm.

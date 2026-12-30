@@ -52,6 +52,33 @@
     (set! for-executable? #t)
     (write-ir (compile path compile-program report) stdout)))
 
+;; --hashed-names: the files of a build are program.DIGEST.wasm, program.DIGEST.cold.wasm and so on, with one digest of all of them, so that a
+;; browser that keeps files never puts those of two builds together. tower.js finds the others from the name of the first. program.json says what
+;; the names are: {"program": ..., "files": [...]}.
+(define (hash-names! output)
+  (if (not (and wasm? output (string-suffix? ".wasm" output)))
+      (begin (write-string "error: --hashed-names is for --wasm, with -o NAME.wasm\n" stderr) (exit 64)))
+  (let* ((stem (substring output 0 (- (string-length output) 5)))
+         (files (cons output (reverse wasm-files-written)))
+         (digest (number->string (bitwise-and (content-hash (apply string-append (map read-file files))) #xffffffffffff) 16))
+         (hashed (lambda (file) (string-append stem "." digest (substring file (string-length stem) (string-length file)))))
+         (quoted (lambda (file) (let ((name (js-base-name (hashed file))))   ; no quote or backslash in what a build is named
+                                  (string-append "\"" name "\"")))))
+    (for-each (lambda (file)
+                ;; program.js imports program.imports.js by its name
+                (if (and (string-suffix? ".js" file) (not (string-suffix? ".imports.js" file)))
+                    (let* ((text (read-file file))
+                           (imports (js-imports-file-name output))
+                           (at (string-search text (string-append "\"./" (js-base-name imports) "\""))))
+                      (if at
+                          (write-file file (string-append (substring text 0 at) "\"./" (js-base-name (hashed imports)) "\""
+                                                          (substring text (+ at (string-length (js-base-name imports)) 4) (string-length text)))))))
+                (rename-file file (hashed file)))
+              files)
+    (write-file (string-append stem ".json")
+                (string-append "{\"program\": " (quoted output) ", \"files\": [" (quoted output)
+                               (apply string-append (map (lambda (f) (string-append ", " (quoted f))) (cdr files))) "]}\n"))))
+
 ;; compile-file: path -> IR; report: writes the message of a condition to stderr;
 ;; start-repl: gets the files to load first; commands: ((option . f) ...), where f
 ;; gets the path of a program and its arguments
@@ -72,7 +99,8 @@
              (cond (ir? (write-ir program port))
                    (wasm? (wasm-generate program port) (or-exit report (lambda () (js-write-file output))))
                    (else (generate-c program port)))
-             (close-output-port port)))
+             (close-output-port port)
+             (if wasm-hashed-names? (hash-names! output))))
           ((and (string=? (car l) "-o") (pair? (cdr l))) (loop (cddr l) input (cadr l) ir?))
           ((and (string=? (car l) "--library") (pair? (cdr l)))
            (set! library-directory (cadr l)) (loop (cddr l) input output ir?))
@@ -86,6 +114,7 @@
           ((and (string=? (car l) "--files") (pair? (cdr l))) (set! wasm-files-list (cadr l))    ; docs/SIDE-MODULES.md
            (if (not wasm-cold-names) (add-runtime-procedure! '%wasm-cold-load 2))
            (add-runtime-procedure! '%wasm-load-file 1) (loop (cddr l) input output ir?))
+          ((string=? (car l) "--hashed-names") (set! wasm-hashed-names? #t) (loop (cdr l) input output ir?))
           ((string=? (car l) "--cold-digest-name") (set! wasm-cold-digest-name? #t) (loop (cdr l) input output ir?))
           ((string=? (car l) "--cold-record") (set! wasm-cold-record? #t) (loop (cdr l) input output ir?))
           ((and (string=? (car l) "--eval-on-demand") (pair? (cdr l))) (set! wasm-eval-file (cadr l)) (set! wasm-with-modules? #t)   ; the second file

@@ -455,7 +455,7 @@
       (write-string first-bytes port)
       (write-string (wasm-cold-section (if wasm-cold-digest-name? (string-append digest " name") digest)) port)
       (for-each (lambda (name bytes)
-                  (let ((out (open-output-file (wasm-cold-file-name wasm-output-name name digest))))
+                  (let ((out (open-output-file (wasm-note-file! (wasm-cold-file-name wasm-output-name name digest)))))
                     (write-string bytes out)
                     (write-string (wasm-cold-section digest) out)
                     (close-output-port out)))

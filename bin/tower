@@ -19,6 +19,7 @@
 #                                   if the program mentions them, and whoever calls them gets an error
 #     tower prog.scm -o prog --short-backtraces  backtraces show no variables: smaller
 #     tower prog.scm -o prog.wasm --wasm --backtraces full|separate|none
+#     tower prog.scm -o prog.wasm --wasm --hashed-names  prog.DIGEST.wasm and so on, named in prog.json
 #     tower prog.scm -o prog.wasm --wasm --path-map OLD=NEW   files whose names start with OLD are named NEW... in what is made
 #                                      WebAssembly: what backtraces and the names of procedures need is in the program (full, the
 #                                      default), in prog.debug, fetched when first needed (separate, the default with --small), or nowhere
@@ -439,7 +440,7 @@ while [ $# -gt 0 ]; do
             output=$2; shift ;;
         -g) debug=1 optimize="-O1 -g -fsanitize=address,undefined" ;;
         -c) only_c=1 ;;
-        --explain|--strict|--safe|--no-eval|--short-backtraces) options="$options $1" ;;
+        --explain|--strict|--safe|--no-eval|--short-backtraces|--hashed-names) options="$options $1" ;;
         --backtraces|--path-map) options="$options $1 $2"; shift ;;
         --small) options="$options $1"; whole=1 ;;     # the library, too
         --whole) whole=1 ;;

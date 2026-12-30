@@ -707,8 +707,8 @@
       (if output
           (let ((imports (js-static-imports (js-code))))
             (if (pair? imports)
-                (write-file (js-imports-file-name output)
+                (write-file (wasm-note-file! (js-imports-file-name output))
                             (string-append "// Written by Tower: the static imports of the program's JavaScript, which program.js imports. A bundler builds it like any other file.\n"
                                            (string-append* (map (lambda (s) (string-append s "\n")) imports)))))
-            (write-file (js-file-name output) (js-file (and (pair? imports) (js-imports-file-name output)))))
+            (write-file (wasm-note-file! (js-file-name output)) (js-file (and (pair? imports) (js-imports-file-name output)))))
           (error "a program with js bodies is two files: give the name of the first with -o"))))
