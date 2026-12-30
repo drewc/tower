@@ -16,10 +16,20 @@
 ;; defines is hidden from others, except for its description, `struct module'.
 ;; -O3 is for the program and its modules only. With a library compiled so, executables are a third larger instead of 4%, for little more
 ;; speed (docs/PERFORMANCE.md, "Other options for GCC"). -ftrack-macro-expansion=0: for the tables of a large program, 1.9 GB instead of 3.2.
+;; -fseparate-named-sections (clang): a table of its own for each, so that the linker drops what is not used (vm.h, IN_TABLE).
 (define (compiler-command) (command-with (setting "CC" "gcc") (setting "OPT" "-O3") (setting "CFLAGS" "")))
 (define (command-with cc opt cflags)
   (string-append cc " -std=gnu23 " opt " " cflags (if (string-search cflags "-fsanitize") "" " -DFRAMES_FOR_GDB")
-                 " -w -ftrack-macro-expansion=0 -fno-math-errno -fPIC -fno-plt -fvisibility=hidden -ftls-model=initial-exec -DFOR_MODULE"))
+                 " -w" (known-option cc "-ftrack-macro-expansion=0") (known-option cc "-fseparate-named-sections") " -fno-math-errno -fPIC -fno-plt -fvisibility=hidden -ftls-model=initial-exec -DFOR_MODULE"))
+;; An option of GCC that another compiler may not have: " option" if this one knows it, else "". Asked once for each.
+(define known-options '())
+(define (known-option cc option)
+  (let* ((name (string-append cc " -Werror " option))
+         (known (assoc name known-options)))
+    (if known (cdr known)
+        (let ((answer (if (= 0 (%run-command (string-append name " -E -x c /dev/null >/dev/null 2>&1"))) (string-append " " option) "")))
+          (set! known-options (cons (cons name answer) known-options))
+          answer))))
 (define (runtime-directory) (string-append library-directory "../runtime/c"))
 (define (include-option) (string-append " -I " (quoted (runtime-directory)) " "))
 

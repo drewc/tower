@@ -520,7 +520,10 @@ esac
 sed '/^#include "vm.h"$/q' "$c" | grep -q '^#define GENERATIONAL 1$' && generational=-generational CFLAGS="$CFLAGS -DGENERATIONAL=1" || generational=
 
 link="$relocations $define $link $LDFLAGS $(sed -n '2s/^.*LINK=\(.*\) \*\/$/\1/p' "$c") -lpthread -lm"
-flags="-std=gnu23 -ftrack-macro-expansion=0 -fno-math-errno $optimize $CFLAGS -w ${steps:+-DEXPLORE}"
+# Options of GCC that another compiler may not have: each only if this one knows it
+known() { if ${CC:-gcc} -Werror "$1" -E -x c /dev/null >/dev/null 2>&1; then echo "$1"; fi; }
+# -fseparate-named-sections (clang): the linker drops the tables of the library one by one, as gcc has it by the names in vm.h
+flags="-std=gnu23 $(known -ftrack-macro-expansion=0) $(known -fseparate-named-sections) -fno-math-errno $optimize $CFLAGS -w ${steps:+-DEXPLORE}"
 case $output in *.a) flags="$flags -ffunction-sections -fdata-sections" ;; esac      # see collect
 case $flags in *-fsanitize*) frames= ;; *) frames=-DFRAMES_FOR_GDB ;; esac       # for what we generate: see vm.h. -g has sanitizers, too
 cc() { ${CC:-gcc} $flags -I"$root/runtime/c" "$@"; }
@@ -554,14 +557,15 @@ compile_missing() {
         else printf '%s\n\n' "$name"; fi
     done | xargs -r -d '\n' -P "${JOBS:-$(nproc)}" -n 2 sh -c 'kept=$1; '"$1"' && { [ -z "$kept" ] || [ -s "$temporary/$0.others" ] || { cp "$temporary/$0.o" "$kept.$$" && mv "$kept.$$" "$kept"; }; }'
 }
-export root temporary parts plain frames flags link; directory=$(dirname "$c") base=$(basename "$c"); export directory base
+vectorize="-ftree-vectorize $(known -fvect-cost-model=dynamic)"
+export root temporary parts plain frames flags link vectorize; directory=$(dirname "$c") base=$(basename "$c"); export directory base
 
 # Parts with counted loops (src/counted.scm) are compiled for vector instructions; for others, that only takes time.
 # What gcc gets is `text', without #line: so an object does not depend on the name of the file. If that fails, the message shall say the line.
 compile_part='
     part=$parts/$0
     set -- ${CC:-gcc} $frames $flags -I"$root/runtime/c" -iquote "$directory" -ffile-prefix-map="$part/=" $link -DPART=$0 -o "$temporary/$0.o" -c
-    ! grep -q "_fast: {$" "$part/text" || set -- "$@" -ftree-vectorize -fvect-cost-model=dynamic
+    ! grep -q "_fast: {$" "$part/text" || set -- "$@" $vectorize
     [ "$plain" != host ] || set -- "$@" -MMD -MT "" -MF "$temporary/$0.d"
     { [ "$plain" ] && "$@" -x c "$part/text" 2>/dev/null; } || "$@" "$part/$base" || exit
     [ "$plain" != host ] || tr -s " \\\\" "\n" <"$temporary/$0.d" | grep -vxF -e : -e "" -e "$part/text" -e "$root/runtime/c/vm.h" -e "$root/runtime/c/word.h" \

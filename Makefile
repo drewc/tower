@@ -10,7 +10,9 @@
 # such C, compiles the compiler again, giving stage2.c, which must be the same. docs/COMPILE-TIME.md, "The development loop", has a picture.
 
 CC      = gcc
-CFLAGS  = -std=gnu23 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-maybe-musttail-local-addr
+# An option of GCC that another compiler may not have: only if this one knows it
+known   = $(shell $(CC) -Werror $(1) -E -x c /dev/null >/dev/null 2>&1 && echo $(1))
+CFLAGS  = -std=gnu23 -O2 -Wall -Wextra -Wno-unused-parameter $(call known,-Wno-maybe-musttail-local-addr)
 unexport TOWER_GC                       # the compiler itself uses the copying collector, unless we say otherwise
 # Tests and compilers write a lot, and /tmp is often memory.
 export TMPDIR ?= $(CURDIR)/build/tmp
