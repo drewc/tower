@@ -114,5 +114,11 @@ jobs:
           bin/tower fib.scm -o fib && time ./fib && ls -l fib
         shell: bash
       - name: Tests
-        run: make -k -j4 CC=$CC check-library check-seed check-threads check-smp check-compiler check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-debug > log 2>&1 || { grep -nE "FAIL|\*\*\*|rror:" log | head -n 60; tail -n 30 log; exit 1; }
+        run: make -k -j4 CC=$CC check-library check-seed check-threads check-smp check-compiler check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-debug > log 2>&1 || { grep -nE "FAIL|\*\*\*|rror:" log > found; head -n 60 found; tail -n 30 log; exit 1; }
         shell: bash
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: log-${{ matrix.cc }}-${{ matrix.arch }}
+          path: log
+          retention-days: 3

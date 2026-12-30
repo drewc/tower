@@ -14,6 +14,11 @@ trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
 unset TOWER_CACHE
 [ "$TOWER_GC" = generational ] && modules=.tower/generational/core || modules=.tower/core      # where compiled modules are: `variant' in src/run.scm
+# With another C compiler than gcc they are in a directory of its options below that one: ask where.
+base=$modules
+mkdir "$tmp/where" && cd "$tmp/where" && echo '(export a) (define a 1)' >a.scm && echo '(use "a.scm")' >main.scm && "$tower" run main.scm >/dev/null 2>&1 &&
+    modules=$(dirname "$(find .tower -name a.interface)")
+cd "$tmp"
 failed=0
 fail() { failed=$((failed + 1)); echo "FAILED: $1"; }
 
@@ -133,7 +138,7 @@ as_from_nothing() {     # is all C what it would be if nothing had been compiled
 compiled() {   # what; runs main.scm and shows what has been compiled
     touch "$tmp/before"; sleep 0.02
     result=$("$tower" run main.scm 2>&1)
-    echo "$1: $result; compiled:" $(find $modules -name '*.parts' -prune -o \( -name '*.o' -o -name '*.run' \) -newer "$tmp/before" -print | sed 's/.*\///; s/\.[a-z]*$//' | sort)
+    echo "$1: $result; compiled:" $(find $base -name '*.parts' -prune -o \( -name '*.o' -o -name '*.run' \) -newer "$tmp/before" -print | sed 's/.*\///; s/\.[a-z]*$//' | sort)
 }
 {
     compiled "at first"
@@ -288,7 +293,7 @@ rm -r .tower
 mkdir 'include dir/deep' other; ln -s "$PWD/include dir/deep" other/link       # other/link/.. is the include dir, not other
 expect "a directory behind a link" 2 both main.scm -Iother/link/..
 kept "$tower" -s main.scm -o p -Iother/link/.. || fail "compiled again: a header behind a link"
-options=$(echo $modules/options-*)              # the only one: see variant in src/run.scm
+options=$(ls -d $base/options-* | grep -vx "$modules")   # the only other one: see variant in src/run.scm
 cp $options/m.interface m.interface; rm -r $options/m.*; "$tower" "$PWD/main.scm" -o p -Iother/link/..
 cmp $options/m.interface m.interface || fail "the interface depends on how the main program was named"
 expect "a relative object" 9 both whole.scm -Iinc seven.o

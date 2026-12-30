@@ -410,8 +410,12 @@ _Noreturn void space_error(const char *segment);
 ** goto. The compiler calls them LABEL_POLL when asked to (--replay-build).
 */
 #if defined(REPLAY) && !defined(TESTS_DO_NOT_COUNT)
-# define COUNTED() \
+# ifdef __x86_64__
+#  define COUNTED() \
     __extension__({ int out_; __asm__("subq $1, %0" : "+m"(vm.fuel), "=@ccs"(out_)); LIKELY(!out_); })
+# else
+#  define COUNTED()  LIKELY(__atomic_sub_fetch(&vm.fuel, 1, __ATOMIC_RELAXED) >= 0)   /* one step, for signals */
+# endif
 # undef  SPACE_FOR
 # define SPACE_FOR(words)   ((vm.enough = SPACE_LEFT_FOR(words)) && COUNTED())
 # undef  NO_INTERRUPT

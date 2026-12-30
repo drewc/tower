@@ -13,6 +13,12 @@ CC      = gcc
 # An option of GCC that another compiler may not have: only if this one knows it
 known   = $(shell $(CC) -Werror $(1) -E -x c /dev/null >/dev/null 2>&1 && echo $(1))
 CFLAGS  = -std=gnu23 -O2 -Wall -Wextra -Wno-unused-parameter $(call known,-Wno-maybe-musttail-local-addr)
+# clang works from 18 on; without these (before 20) executables are three times as large and calls slower
+ifneq ($(findstring clang,$(shell $(CC) --version 2>/dev/null)),)
+ifeq ($(call known,-fseparate-named-sections),)
+$(warning $(CC) builds Tower, but clang 20 or later is recommended: older ones make executables three times as large)
+endif
+endif
 unexport TOWER_GC                       # the compiler itself uses the copying collector, unless we say otherwise
 # Tests and compilers write a lot, and /tmp is often memory.
 export TMPDIR ?= $(CURDIR)/build/tmp

@@ -114,7 +114,10 @@ check native
 # Compiling some procedures only, (time e), machine code: of that only whether it is there
 for language in --core --tower; do
     timeout 120 bin/tower $language < tests/debug/commands.in 2>&1 |
-        sed -E 's/ in [0-9]+ ms$//; s/^    .*(real time|cpu time|no collections|bytes allocated|page faults| per run).*/    N \1/; /^ +[0-9a-f]+:\t/d; /^\t\t\t[0-9a-f]+: R_/d; /^$/d; s/^[> ]*[0-9a-f]{16} /machine code: /' | uniq
+        sed -E 's/ in [0-9]+ ms$//; s/^    .*(real time|cpu time|no collections|bytes allocated|page faults| per run).*/    N \1/; /^ +[0-9a-f]+:\t/d; /^\t\t\t[0-9a-f]+: R_/d; /^$/d; s/^[> ]*[0-9a-f]{16} /machine code: /' | uniq |
+        awk 'function flush(  i, j, t) { for (i = 2; i <= n; i++) for (j = i; j > 1 && l[j] < l[j - 1]; j--) { t = l[j]; l[j] = l[j - 1]; l[j - 1] = t }
+                                       for (i = 1; i <= n; i++) print l[i]; n = 0 }
+             /^machine code: / { l[++n] = $0; next } { flush(); print } END { flush() }'    # C compilers lay out functions in other orders
 done > "$tmp/commands"
 check commands
 #@ editor

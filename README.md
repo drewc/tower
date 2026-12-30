@@ -171,7 +171,8 @@ How Tower works:
 
 ## Requirements
 
-Linux on x86-64, GCC 15 or later (for `musttail` and `preserve_none`), make, and awk (any). gcc is also needed to
+Linux on x86-64, GCC 15 or later (for `musttail` and `preserve_none`), make, and awk (any). clang 20 or later builds
+it too (`make CC=clang`), and programs that call often run slower with it. The C compiler (`CC`, else gcc) is also needed to
 *use* the system: `tower run`, `,compile` and host code call it. `,asm` also needs `objdump`.
 
 Executables need nothing of Tower where they run, and no gcc unless they compile code themselves: only glibc. How new it must be depends on
