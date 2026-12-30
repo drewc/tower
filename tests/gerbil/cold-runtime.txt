@@ -221,6 +221,11 @@
 -(gambit)bytes->number-vector/integer
 -(gambit)bytes->number-vector/lambda 1/2 gambit-js.scm
 -(gambit)bytes->number-vector/lambda 2/2 gambit-js.scm
+-(gambit)cfun-conversion-exception?
+-(gambit)cfun-conversion-exception-arguments
+-(gambit)cfun-conversion-exception-code
+-(gambit)cfun-conversion-exception-message
+-(gambit)cfun-conversion-exception-procedure
 -(gambit)checked*
 -(gambit)checked-
 -(gambit)check-limit
@@ -353,8 +358,16 @@
 -(gambit)hv-type
 -(gambit)hv-within
 -(gambit)identity
+-(gambit)inactive-thread-exception-arguments
+-(gambit)inactive-thread-exception-procedure
+-(gambit)initialized-thread-exception-arguments
+-(gambit)initialized-thread-exception-procedure
 -(gambit)integer-length
 -(gambit)integer-nth-root
+-(gambit)invalid-hash-number-exception-arguments
+-(gambit)invalid-hash-number-exception-procedure
+-(gambit)invalid-utf8-encoding-exception-arguments
+-(gambit)invalid-utf8-encoding-exception-procedure
 -(gambit)join-timeout-exception?
 -(gambit)join-timeout-exception-arguments
 -(gambit)join-timeout-exception-procedure
@@ -400,8 +413,13 @@
 -(gambit)js-wrapper
 -(gambit)js-wrapper/lambda 1/2 gambit-js.scm
 -(gambit)js-wrapper/lambda 2/2 gambit-js.scm
+-(gambit)keyword-expected-exception-arguments
+-(gambit)keyword-expected-exception-procedure
 -(gambit)leave!
 -(gambit)leave-group!
+-(gambit)length-mismatch-exception-arg-id
+-(gambit)length-mismatch-exception-arguments
+-(gambit)length-mismatch-exception-procedure
 -(gambit)limit-of
 -(gambit)lock!
 -(gambit)lock-later!
@@ -413,12 +431,37 @@
 -(gambit)lock-slow!
 -(gambit)macro-character-port-output-width
 -(gambit)macro-character-port-output-width/lambda
+-(gambit)macro-deadlock-exception?
+-(gambit)macro-inactive-thread-exception?
+-(gambit)macro-initialized-thread-exception?
+-(gambit)macro-invalid-hash-number-exception?
+-(gambit)macro-invalid-utf8-encoding-exception?
+-(gambit)macro-keyword-expected-exception?
+-(gambit)macro-length-mismatch-exception?
+-(gambit)macro-mailbox-receive-timeout-exception?
+-(gambit)macro-module-not-found-exception?
+-(gambit)macro-noncontinuable-exception?
+-(gambit)macro-nonempty-input-port-character-buffer-exception?
+-(gambit)macro-not-in-compilation-context-exception?
+-(gambit)macro-number-of-arguments-limit-exception?
+-(gambit)macro-permission-denied-exception?
 -(gambit)macro-readenv-filepos
 -(gambit)macro-readenv-filepos-set!
 -(gambit)macro-readenv-port
 -(gambit)macro-readenv-readtable
 -(gambit)macro-readenv-script-line-set!
+-(gambit)macro-scheduler-exception?
+-(gambit)macro-stack-overflow-exception?
+-(gambit)macro-started-thread-exception?
 -(gambit)macro-thread-end-condvar
+-(gambit)macro-unbound-key-exception?
+-(gambit)macro-unbound-serial-number-exception?
+-(gambit)macro-uninitialized-thread-exception?
+-(gambit)macro-unknown-keyword-argument-exception?
+-(gambit)macro-unterminated-process-exception?
+-(gambit)macro-wrong-number-of-values-exception?
+-(gambit)mailbox-receive-timeout-exception-arguments
+-(gambit)mailbox-receive-timeout-exception-procedure
 -(gambit)##make-delay-promise/lambda
 -(gambit)make-elements
 -(gambit)make-gambit-exception
@@ -426,6 +469,9 @@
 -(gambit)member:clause1
 -(gambit)member:clause2
 -(gambit)memp-bytevector?
+-(gambit)module-not-found-exception-arguments
+-(gambit)module-not-found-exception-procedure
+-(gambit)multiple-c-return-exception?
 -(gambit)mutex?
 -(gambit)mutex-lock!
 -(gambit)mutex-lock!:clause1
@@ -442,14 +488,23 @@
 -(gambit)n:##fxior:clause1
 -(gambit)n:##fxior:clause3
 -(gambit)n:##fxior:clause4
+-(gambit)noncontinuable-exception-reason
+-(gambit)nonempty-input-port-character-buffer-exception-arguments
+-(gambit)nonempty-input-port-character-buffer-exception-procedure
 -(gambit)nonprocedure-operator-exception?
 -(gambit)nonprocedure-operator-exception-arguments
+-(gambit)nonprocedure-operator-exception-code
 -(gambit)nonprocedure-operator-exception-operator
+-(gambit)nonprocedure-operator-exception-rte
 -(gambit)no-such-file
 -(gambit)no-such-file-or-directory-exception?
 -(gambit)no-such-file-or-directory-exception-arguments
 -(gambit)no-such-file-or-directory-exception-procedure
+-(gambit)not-in-compilation-context-exception-arguments
+-(gambit)not-in-compilation-context-exception-procedure
 -(gambit)number
+-(gambit)number-of-arguments-limit-exception-arguments
+-(gambit)number-of-arguments-limit-exception-procedure
 -(gambit)number->string
 -(gambit)number-vector-begins
 -(gambit)number-vector-bytes
@@ -475,6 +530,8 @@
 -(gambit)peek-source
 -(gambit)peek-source/lambda 1/2 gambit-read.scm
 -(gambit)peek-source/lambda 2/2 gambit-read.scm
+-(gambit)permission-denied-exception-arguments
+-(gambit)permission-denied-exception-procedure
 -(gambit)plain-name
 -(gambit)port-instance-of?
 -(gambit)port-kind
@@ -517,6 +574,10 @@
 -(gambit)read-token-by-character
 -(gambit)real-time
 -(gambit)##repl-exception-handler-hook
+-(gambit)rpc-remote-error-exception?
+-(gambit)rpc-remote-error-exception-arguments
+-(gambit)rpc-remote-error-exception-message
+-(gambit)rpc-remote-error-exception-procedure
 -(gambit)s16vector-append
 -(gambit)s16vector-concatenate
 -(gambit)s16vector-copy
@@ -555,11 +616,19 @@
 -(gambit)same-graph?/same-fields?
 -(gambit)same-graph?/seen?
 -(gambit)same-numbers?
+-(gambit)scheduler-exception-reason
 -(gambit)send-to-process
 -(gambit)set-readenv-fold!
 -(gambit)set-thread-condvar!
+-(gambit)sfun-conversion-exception?
+-(gambit)sfun-conversion-exception-arguments
+-(gambit)sfun-conversion-exception-code
+-(gambit)sfun-conversion-exception-message
+-(gambit)sfun-conversion-exception-procedure
 -(gambit)shrink!
 -(gambit)single
+-(gambit)started-thread-exception-arguments
+-(gambit)started-thread-exception-procedure
 -(gambit)##string=?
 -(gambit)##string-contains
 -(gambit)##string=?-hash
@@ -666,18 +735,30 @@
 -(gambit)u8vector-set
 -(gambit)u8vector-shrink!
 -(gambit)unbound-global-exception?
+-(gambit)unbound-global-exception-code
+-(gambit)unbound-global-exception-rte
 -(gambit)unbound-global-exception-variable
+-(gambit)unbound-key-exception-arguments
+-(gambit)unbound-key-exception-procedure
 -(gambit)unbound-os-environment-variable-exception?
 -(gambit)unbound-os-environment-variable-exception-arguments
 -(gambit)unbound-os-environment-variable-exception-procedure
+-(gambit)unbound-serial-number-exception-arguments
+-(gambit)unbound-serial-number-exception-procedure
 -(gambit)unbox
 -(gambit)uncaught-exception?
 -(gambit)uncaught-exception-arguments
 -(gambit)uncaught-exception-procedure
 -(gambit)uncaught-exception-reason
+-(gambit)uninitialized-thread-exception-arguments
+-(gambit)uninitialized-thread-exception-procedure
 -(gambit)uninterned-keyword?
+-(gambit)unknown-keyword-argument-exception-arguments
+-(gambit)unknown-keyword-argument-exception-procedure
 -(gambit)unlock-slow!
 -(gambit)unpin
+-(gambit)unterminated-process-exception-arguments
+-(gambit)unterminated-process-exception-procedure
 -(gambit)until-of
 -(gambit)utf8->string
 -(gambit)values
@@ -710,8 +791,10 @@
 -(gambit)wrong-number-of-arguments-exception?
 -(gambit)wrong-number-of-arguments-exception-arguments
 -(gambit)wrong-number-of-arguments-exception-procedure
+-(gambit)wrong-number-of-values-exception-vals
 -(gambit)wrong-one
 -(gambit)wrong-one/lambda
+-(gambit)wrong-processor-c-return-exception?
 -%generate-digits
 -%go-to
 -%go-to/lambda
@@ -824,6 +907,11 @@
 -main:call-method
 -main:cast
 -main:__cast-to
+-%main/cfun-conversion-exception?
+-%main/cfun-conversion-exception-arguments
+-%main/cfun-conversion-exception-code
+-%main/cfun-conversion-exception-message
+-%main/cfun-conversion-exception-procedure
 -%main/_%check%_ 1/2 hash~0.scm
 -%main/_%check%_ 2/2 hash~0.scm
 -main:class-instance?
@@ -837,6 +925,7 @@
 -%main/datum-parsing-exception-kind
 -%main/datum-parsing-exception-parameters
 -%main/datum-parsing-exception-readenv
+-%main/deadlock-exception?
 -main:__direct-method-ref
 -%main/display-exception
 -main:display-exception__%
@@ -923,12 +1012,27 @@
 -main:immediate-table-set!
 -main:__immediate-table-update!
 -main:immediate-table-update!
+-%main/inactive-thread-exception?
+-%main/inactive-thread-exception-arguments
+-%main/inactive-thread-exception-procedure
+-%main/initialized-thread-exception?
+-%main/initialized-thread-exception-arguments
+-%main/initialized-thread-exception-procedure
 -main:__interrupt-handler
 -main:__interrupt-handler/lambda
+-%main/invalid-hash-number-exception?
+-%main/invalid-hash-number-exception-arguments
+-%main/invalid-hash-number-exception-procedure
+-%main/invalid-utf8-encoding-exception?
+-%main/invalid-utf8-encoding-exception-arguments
+-%main/invalid-utf8-encoding-exception-procedure
 -%main/join-timeout-exception?
 -%main/join-timeout-exception-arguments
 -%main/join-timeout-exception-procedure
 -main:keyword-dispatch
+-%main/keyword-expected-exception?
+-%main/keyword-expected-exception-arguments
+-%main/keyword-expected-exception-procedure
 -%main/lambda 1/1 69.sld
 -%main/lambda 1/1 gambit-io.scm
 -%main/lambda 1/1 js.scm
@@ -947,6 +1051,10 @@
 -%main/lambda 4/4 hash~0.scm
 -%main/lambda 4/4 loader~0.scm
 -%main/lambda 5/5 mop~0.scm
+-%main/length-mismatch-exception?
+-%main/length-mismatch-exception-arg-id
+-%main/length-mismatch-exception-arguments
+-%main/length-mismatch-exception-procedure
 -main:__load-module-from-file__%
 -main:load-module-from-file__%
 -main:__load-module-from-path__%
@@ -995,6 +1103,9 @@
 -main:__locked-table-ref/lambda 1/3 hash~0.scm
 -main:__locked-table-ref/lambda 2/3 hash~0.scm
 -main:__locked-table-ref/lambda 3/3 hash~0.scm
+-%main/mailbox-receive-timeout-exception?
+-%main/mailbox-receive-timeout-exception-arguments
+-%main/mailbox-receive-timeout-exception-procedure
 -main:__make-atomic-promise/lambda 1/3 control~0.scm
 -main:__make-atomic-promise/lambda 2/3 control~0.scm
 -main:__make-atomic-promise/lambda 3/3 control~0.scm
@@ -1027,15 +1138,32 @@
 -main:make-symbol-hash-table
 -main:__metaclass-instance-init!
 -main:__mixin-find-method
+-%main/module-not-found-exception?
+-%main/module-not-found-exception-arguments
+-%main/module-not-found-exception-procedure
+-%main/multiple-c-return-exception?
 -%main/named
 -main:__new-instance
+-%main/noncontinuable-exception?
+-%main/noncontinuable-exception-reason
+-%main/nonempty-input-port-character-buffer-exception?
+-%main/nonempty-input-port-character-buffer-exception-arguments
+-%main/nonempty-input-port-character-buffer-exception-procedure
 -%main/nonprocedure-operator-exception?
 -%main/nonprocedure-operator-exception-arguments
+-%main/nonprocedure-operator-exception-code
 -%main/nonprocedure-operator-exception-operator
+-%main/nonprocedure-operator-exception-rte
 -%main/no-such-file-or-directory-exception?
 -%main/no-such-file-or-directory-exception-arguments
 -%main/no-such-file-or-directory-exception-procedure
 -main:not-an-instance__%
+-%main/not-in-compilation-context-exception?
+-%main/not-in-compilation-context-exception-arguments
+-%main/not-in-compilation-context-exception-procedure
+-%main/number-of-arguments-limit-exception?
+-%main/number-of-arguments-limit-exception-arguments
+-%main/number-of-arguments-limit-exception-procedure
 -main:object?
 -%main/os-exception?
 -%main/os-exception-arguments
@@ -1044,6 +1172,9 @@
 -%main/os-exception-procedure
 -%main/%other-mutex?
 -%main/%other-room?
+-%main/permission-denied-exception?
+-%main/permission-denied-exception-arguments
+-%main/permission-denied-exception-procedure
 -%main/raise
 -main:raise-cast-error
 -%main/raise-continuable
@@ -1080,12 +1211,26 @@
 -main:__reload-module-from-file__%
 -main:reload-module-from-file__%
 -main:__resolve-class-initializer
+-%main/rpc-remote-error-exception?
+-%main/rpc-remote-error-exception-arguments
+-%main/rpc-remote-error-exception-message
+-%main/rpc-remote-error-exception-procedure
 -main:RuntimeException::display-exception
 -main:RuntimeException::display-exception::specialize
 -main:RuntimeException::display-exception::specialize/lambda
+-%main/scheduler-exception?
+-%main/scheduler-exception-reason
+-%main/sfun-conversion-exception?
+-%main/sfun-conversion-exception-arguments
+-%main/sfun-conversion-exception-code
+-%main/sfun-conversion-exception-message
+-%main/sfun-conversion-exception-procedure
 -%main/%signal-trap
 -main:__specialize-class
--main:stack-overflow-exception?
+-%main/stack-overflow-exception?
+-%main/started-thread-exception?
+-%main/started-thread-exception-arguments
+-%main/started-thread-exception-procedure
 -main:string-hash
 -main:__string-index__%
 -main:____string-index/char
@@ -1121,16 +1266,33 @@
 -%main/type-exception-procedure
 -%main/type-exception-type-id
 -%main/unbound-global-exception?
+-%main/unbound-global-exception-code
+-%main/unbound-global-exception-rte
 -%main/unbound-global-exception-variable
+-%main/unbound-key-exception?
+-%main/unbound-key-exception-arguments
+-%main/unbound-key-exception-procedure
 -%main/unbound-os-environment-variable-exception?
 -%main/unbound-os-environment-variable-exception-arguments
 -%main/unbound-os-environment-variable-exception-procedure
+-%main/unbound-serial-number-exception?
+-%main/unbound-serial-number-exception-arguments
+-%main/unbound-serial-number-exception-procedure
 -%main/%uncaught
 -%main/uncaught-exception?
 -%main/uncaught-exception-arguments
 -%main/uncaught-exception-procedure
 -%main/uncaught-exception-reason
 -main:unchecked-slot-set!
+-%main/uninitialized-thread-exception?
+-%main/uninitialized-thread-exception-arguments
+-%main/uninitialized-thread-exception-procedure
+-%main/unknown-keyword-argument-exception?
+-%main/unknown-keyword-argument-exception-arguments
+-%main/unknown-keyword-argument-exception-procedure
+-%main/unterminated-process-exception?
+-%main/unterminated-process-exception-arguments
+-%main/unterminated-process-exception-procedure
 -%main/void
 -main:__with-catch
 -main:with-catch
@@ -1152,6 +1314,9 @@
 -%main/wrong-number-of-arguments-exception?
 -%main/wrong-number-of-arguments-exception-arguments
 -%main/wrong-number-of-arguments-exception-procedure
+-%main/wrong-number-of-values-exception?
+-%main/wrong-number-of-values-exception-vals
+-%main/wrong-processor-c-return-exception?
 -make-identities
 -make-%number-vector
 -%make-roots
