@@ -1,0 +1,12 @@
+start 
+closed-before error 
+set 1 
+set 2 
+before error 
+after 1 
+twice 1 
+twice 2 
+plain 2 3 
+record 7 
+from-outside other 
+done 
