@@ -1,0 +1,39 @@
+# Only on the branch gambit-try-order-main: main with the order fix, built and checked on a runner.
+name: try-order-main
+
+on:
+  push:
+    branches: ["gambit-try-order-main"]
+
+permissions:
+  contents: read
+
+env:
+  LANG: en_US.UTF-8
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    container:
+      image: archlinux:latest
+      options: --privileged --init
+    steps:
+      - name: Packages
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git python nodejs npm sqlite openssl zlib util-linux procps-ng inetutils iproute2 libxcrypt zstd gdb
+          sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen
+      - uses: actions/checkout@v4
+      - name: Make
+        run: make -j4
+      - name: Check
+        run: |
+          status=0; make -k -j4 check > log 2>&1 || status=$?
+          grep -nE "FAIL|\*\*\*|rror:" log > found || true; head -n 60 found; tail -n 40 log; exit $status
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: log
+          path: log
+          retention-days: 3
