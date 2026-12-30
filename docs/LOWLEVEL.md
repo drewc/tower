@@ -14,10 +14,11 @@ This is a prototype. Strings (`lib/low.scm`), UTF-8, characters, tokens and shor
 
 ```scheme
 (define-primitive (%hash-bytes (p word) (n word)) word
-  (let ((h 5381))
-    (for (i 0 n) (set! h (* (bitwise-xor h (load-byte (+ p i))) #x9E3779B97F4A7C5)))
-    (set! h (bitwise-and h #xFFFFFFFFFFFFFFF))
-    (bitwise-xor h (shift-right h 30))))
+  (let ((h 2166136261) (high 0))
+    (for (i 0 n)
+      (set! high (bitwise-or high (load-byte (+ p i))))
+      (set! h (bitwise-and (* (bitwise-xor h (load-byte (+ p i))) 16777619) 4294967295)))
+    (bitwise-or (bitwise-and h 536870911) (shift-left (bitwise-and high 128) 22))))
 
 (define-primitive (%string-hash (s value)) value
   (word->fixnum (%hash-bytes (string-object-bytes s) (string-object-length s))))

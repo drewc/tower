@@ -57,13 +57,14 @@
 
 ;;; ---------------------------------------------------------------- Strings
 
-;; Multiplication carries each byte into all higher bits; at the end these are brought down, as tables use the
-;; low ones. With a small factor many short names would have the same hash. The seed and LANGUAGE.md say the same.
+;; FNV-1a with 32 bits, of which 29 are kept: for a name in ASCII this is the hash that Gambit gives the symbol, so (gambit) takes it from the
+;; symbol. Bit 29 says that there are bytes beyond ASCII: Gambit's hash is of the characters, and is computed then. The seed has the same.
 (define-primitive (%hash-bytes (p word) (n word)) word
-  (let ((h 5381))
-    (for (i 0 n) (set! h (* (bitwise-xor h (load-byte (+ p i))) #x9E3779B97F4A7C5)))
-    (set! h (bitwise-and h #xFFFFFFFFFFFFFFF))
-    (bitwise-xor h (shift-right h 30))))
+  (let ((h 2166136261) (high 0))
+    (for (i 0 n)
+      (set! high (bitwise-or high (load-byte (+ p i))))
+      (set! h (bitwise-and (* (bitwise-xor h (load-byte (+ p i))) 16777619) 4294967295)))
+    (bitwise-or (bitwise-and h 536870911) (shift-left (bitwise-and high 128) 22))))
 
 (define-primitive (%string-hash (s value)) value
   (word->fixnum (%hash-bytes (string-object-bytes s) (string-object-length s))))

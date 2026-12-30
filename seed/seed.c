@@ -334,13 +334,12 @@ static int strings_equal(word a, word b)
         && memcmp(STRING_BYTES(a), STRING_BYTES(b), STRING_LENGTH(a)) == 0;
 }
 
-/* 64-bit wrapping arithmetic, then keep 60 bits: the same as wrapping at 61. As in lib/low.scm. */
+/* FNV-1a with 32 bits, 29 kept, and bit 29 for bytes beyond ASCII. As in lib/low.scm. */
 static word hash_bytes(const unsigned char *bytes, size_t n)
 {
-    word h = 5381;
-    for (size_t i = 0; i < n; i++) h = (h ^ bytes[i]) * 0x9E3779B97F4A7C5;
-    h &= ((word)1 << 60) - 1;
-    return FIX(h ^ h >> 30);
+    word h = 2166136261u, high = 0;
+    for (size_t i = 0; i < n; i++) { high |= bytes[i]; h = ((h ^ bytes[i]) * 16777619) & 0xFFFFFFFFu; }
+    return FIX((h & 0x1FFFFFFF) | (high & 128) << 22);
 }
 
 /* A new symbol, not in the table. Reserve SYMBOL_WORDS + STRING_WORDS(n) before. */

@@ -150,8 +150,8 @@ primitives written in the language itself, see [LOWLEVEL.md](LOWLEVEL.md)):
     %terminal? (fd)        is it a terminal?
     command-line ()        list of strings: program arguments, without the program name
 
-`string-hash`: h = 5381; for each byte b: h = (h xor b) * #x9E3779B97F4A7C5, wrapped;
-then h = h mod 2^60, and the result is h xor (h div 2^30).
+`string-hash`: FNV-1a with 32 bits: h = 2166136261; for each byte b: h = ((h xor b) * 16777619) mod 2^32. The result is
+h mod 2^29, plus 2^29 if some byte is 128 or more. For a name in ASCII this is the hash of Gambit's symbols.
 
 A call can have any number of arguments if the compiler knows the procedure;
 through a variable, compiled programs accept 255. `apply` accepts a list of any length
