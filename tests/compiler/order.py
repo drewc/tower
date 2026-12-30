@@ -72,9 +72,9 @@ def walk(c, found):
     return changed, used, inner, called
 
 
-def check(path):
+def check(path):                        # -Dmusttail=: clang refuses some jumps that GCC takes, and only the syntax matters here
     resources = subprocess.check_output(['clang', '-print-resource-dir'], text=True).strip()
-    unit = cindex.Index.create().parse(path, args=['-std=gnu23', '-D_GNU_SOURCE', '-resource-dir', resources,
+    unit = cindex.Index.create().parse(path, args=['-std=gnu23', '-D_GNU_SOURCE', '-Dmusttail=', '-resource-dir', resources,
                                                    '-I', os.path.join(root, 'runtime', 'c')])
     errors = [str(d) for d in unit.diagnostics if d.severity >= 3]
     if errors:
