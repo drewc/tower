@@ -43,7 +43,7 @@
 (t "transitive =" (= 9007199254740993 9007199254740992.) #f) (t "transitive <" (< 9007199254740992. 9007199254740993) #t)
 (t "exact big" (exact 1e20) 100000000000000000000) (t "rationalize" (list (rationalize 3/10 1/10) (rationalize .3 1/10)) '(1/3 .3333333333333333))
 (t "string->number" (map string->number '("#xFF" "1e3" "#e1.5" "#i1/2" "1/0" "abc" "-" "+inf.0" "#b101" ".5" "1.")) '(255 1000. 3/2 .5 #f #f #f +inf.0 5 .5 1.))
-(t "number->string" (list (number->string 255 16) (number->string .1) (number->string 1e21) (number->string 1/3 3)) '("ff" "0.1" "1e21" "1/10"))
+(t "number->string" (list (number->string 255 16) (number->string .1) (number->string 1e21) (number->string 1/3 3)) '("ff" "0.1" "1.0e21" "1/10"))
 (t "fixnum edge" (let loop ((i 0) (x 1)) (if (= i 70) x (loop (+ i 1) (* x 2)))) 1180591620717411303424)
 (t "edge minus" (- (- (expt 2 61)) 1) -2305843009213693953) (t "abs edge" (abs (- (expt 2 61))) 2305843009213693952) (t "quotient edge" (quotient (- (expt 2 61)) -1) 2305843009213693952) (t "quotient edge 60" (quotient (- (expt 2 60)) -1) 1152921504606846976)
 ;; data

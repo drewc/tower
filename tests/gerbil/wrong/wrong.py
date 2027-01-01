@@ -2,7 +2,7 @@
 """wrong.py: calls the public procedures of the Gambit stand-in with wrong arguments, and says which call makes the process
 die (signal, exit code, memory error), or not return within 2 seconds. Such a call should raise an error, as Gambit's does.
 
-The names are the export list of tests/gerbil/gambit.sld, without macros, without the names that gambit-missing.scm only says
+The names are the export list of lib/gambit/gambit.sld, without macros, without the names that gambit-missing.scm only says
 are missing, and without the names left out below. Names with ## check nothing in Gambit either: they are only called with --internal,
 to see what happens. What may crash or not return is in KNOWN, with the reason; anything else is a failure. The program (generated here, in the scratch directory) calls every
 procedure with 0 to 4 arguments: 0 arguments once, 1 argument with each of 20 values, 2 arguments with each of the 400 pairs,
@@ -28,12 +28,12 @@ Left out, with the reason (LEFT_OUT: patterns, and the names listed by hand):
   #!optional and the other #! objects: not procedures
 Reading is kept: with the input port replaced by an empty string port, reading from standard input is not possible.
 """
-import glob, os, re, resource, select, shutil, signal, subprocess, sys, tempfile, time
+import os, re, resource, select, shutil, signal, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(HERE + "/../../..")
-STAND = ROOT + "/tests/gerbil"
+STAND = ROOT + "/lib/gambit"
 SCRATCH = tempfile.mkdtemp(prefix="wrong.")
 PER_PROC = 1021                       # calls per procedure: 1 + 20 + 400 + 300 + 300
 ENDLESS = 2.0                         # seconds without a new call announced: endless
@@ -197,8 +197,6 @@ def header():
 
 def compile_program(names, workdir, wasm):
     """Compiles, dropping names that the compiler refuses (macros, names it does not know); returns the names used."""
-    for lib in glob.glob(STAND + "/gambit*.s*"):
-        shutil.copy(lib, workdir)
     names = list(names)
     dropped = {}
     for _ in range(40):

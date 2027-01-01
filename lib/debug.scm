@@ -15,9 +15,11 @@
 
 ;;; ---------------------------------------------------------------- Procedures
 
+;; (%debug-wanted!) comes before the descriptions are read: lib/debughere.scm, where they are in the program, or lib/debugfile.scm.
 (define (%description f)                ; or #f; f may be one
   (if (vector? f) f (%description-of-closure f)))
 (define (%description-of-closure f)
+  (%debug-wanted!)
   (let* ((parts (%closure-parts f)) (disguised (%disguised parts)))
     (cond (disguised (car disguised))
           ((vector? (vector-ref parts 0)) (vector-ref parts 0))
@@ -37,6 +39,7 @@
 (define (%part f i) (let ((d (%description f))) (if d (vector-ref d i) #f)))
 
 (define (procedure-name f)              ; a symbol; #f if it has none
+  (%debug-wanted!)
   (let ((parts (if (vector? f) f (%closure-parts f))))
     (if (symbol? (vector-ref parts 0)) (vector-ref parts 0) (%part f 0))))
 (define (procedure-parameters f) (%copy (%part f 1)))
@@ -77,6 +80,7 @@
     (if (eq? (vector-ref parts 0) 'continuation) (%frames-of (vector-ref parts 1) most) '())))
 
 (define (%frames-of k most)             ; k: the object with the stack
+  (define wanted (%debug-wanted!))
   (define (add shown f call)
     (if most (set! most (- most 1)))
     (cons shown (next f call)))
@@ -85,6 +89,7 @@
     (let* ((f (%stack-frame k i)) (info (and f (vector-ref f 0))) (seen (and info %disguised-frame (%disguised-frame f call))))
       (cond ((or (not f) (and most (<= most 0))) '())
             ((pair? seen) (add (cdr seen) f (car seen)))
+            ((fixnum? info) (add (make-frame (vector (string->symbol (string-append "#" (number->string info))) '() '() #f #f) '()) f #f))
             ((or seen (not info)) (next f call))
             ((procedure? info)          ; was called with a wrong number of arguments
              (add (make-frame (or (%description info) (vector #f '() '() #f #f)) '()) f #f))
@@ -100,6 +105,7 @@
   (let loop ((names (vector-ref f 1)) (i 6))
     (cond ((null? names) '())
           ((symbol? (car names)) (cons (cons (car names) (vector-ref f i)) (loop (cdr names) (+ i 1))))
+          ((null? (car names)) (loop (cdr names) (+ i 1)))     ; what was there is not needed any more: src/blocks.scm
           (else                          ; the closure, and which of its variables were still needed: src/live.scm
            (let ((parts (%closure-parts (vector-ref f i))))
              (append (map (lambda (e) (cons (car e) (vector-ref parts (+ (cdr e) 1)))) (car names)) (loop (cdr names) (+ i 1))))))))
@@ -114,11 +120,19 @@
 (define (%show-frame i f port)
   (write-string (string-append "  " (number->string i) " in " (symbol->string (or (frame-name f) 'lambda))) port)
   (if (frame-position f) (write-string (string-append " (" (frame-position f) ")") port))
-  (let loop ((l (filter %worth-showing? (frame-variables f))) (separator ": "))
+  (let loop ((l (filter %worth-showing? (%parameters-first f))) (separator ": "))
     (if (pair? l)
         (begin (write-string (string-append separator (symbol->string (caar l)) " = " (%brief (cdar l) 60)) port)
                (loop (cdr l) ", "))))
   (newline port))
+
+;; For people: the parameters as in the source, then the others. A frame has them in the order that costs least (src/blocks.scm).
+(define (%parameters-first f)
+  (let loop ((names (vector-ref (frame-info f) 1)) (rest (frame-variables f)))      ; names: also (x . more), or those of several clauses
+    (cond ((null? names) rest)
+          ((pair? names) (loop (car names) (loop (cdr names) rest)))
+          (else (let ((of-this-name (filter (lambda (v) (eq? (car v) names)) rest)))
+                  (append of-this-name (filter (lambda (v) (not (eq? (car v) names))) rest)))))))
 
 ;; Not a local procedure under its own name, nor one without a name, nor what has no value yet, nor
 ;; what only the library calls like this.

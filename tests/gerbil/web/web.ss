@@ -1,0 +1,82 @@
+;;; `gerbil web link': link-program on folders, as modules.py is run; for now the first part of the command.
+;;; web.ss [--files NAME] [--merge N] out std source program-directory runtime-directory module ...
+;;; web.ss --json directory module ...: the request of link() in JavaScript (npm/index.js). Each module that may be needed is directory/id.scm, also
+;;; those of Gerbil's runtime; the result of link-program is written as JSON. The program includes files that the result names, "includes": the caller gives
+;;; those to the compiler.
+(import ./link)
+(export main)
+
+;; (no std: this is compiled to WebAssembly with Gerbil's runtime alone)
+(def (read-file-string path)
+  (call-with-input-file path (lambda (port) (let (text (read-line port #f)) (if (eof-object? text) "" text)))))
+(def (write-file-string path text)
+  (call-with-output-file path (cut write-string text <>)))
+(def (starts? prefix s) (let (n (string-length prefix)) (and (<= n (string-length s)) (string=? prefix (substring s 0 n)))))
+(def (slashed l) (if (null? (cdr l)) (car l) (string-append (car l) "/" (slashed (cdr l)))))
+
+;; ---- relative paths, as Python's os.path has them, for absolute ones without links
+(def (normal-parts l)
+  (let loop ((l l) (done []))
+    (cond ((null? l) (reverse done))
+          ((member (car l) '("" ".")) (loop (cdr l) done))
+          ((equal? (car l) "..") (loop (cdr l) (if (pair? done) (cdr done) done)))
+          (else (loop (cdr l) (cons (car l) done))))))
+(def (relative target from)              ; both as lists of parts
+  (let loop ((t target) (f from))
+    (if (and (pair? t) (pair? f) (equal? (car t) (car f)))
+      (loop (cdr t) (cdr f))
+      (let (l (append (map (lambda (_) "..") f) t))
+        (if (null? l) "." (slashed l))))))
+(def (main . args)
+  (def files #f)
+  (def merge 30000)
+  (let options ((args args))
+    (match args
+      (["--json" directory . roots] (run-json directory roots))
+      (["--files" name . rest] (set! files name) (options rest))
+      (["--merge" n . rest] (set! merge (string->number n)) (options rest))
+      ([out std source directory runtime . roots] (run out std source directory runtime roots files merge)))))
+
+(def (run-json directory roots)
+  (def (lookup id)
+    (let (path (string-append directory "/" id ".scm")) (and (file-exists? path) (read-file-string path))))
+  (write-string (link->json (link-program modules: lookup roots: roots std-roots: (if (lookup "std/js") '("std/js") []) files?: #t))))
+
+(def (run out std source directory runtime roots files merge)
+  (def package
+    (let (pkg (path-expand "gerbil.pkg" source))
+      (if (file-exists? pkg)
+        (let (plist (call-with-input-file pkg read))
+          (cond ((and (pair? plist) (memq package: plist)) => (lambda (l) (string-append (symbol->string (cadr l)) "/")))
+                (else "")))
+        "")))
+  (def (file-of id)
+    (let (in (lambda (dir) (let (p (string-append dir "/" id ".scm")) (and (file-exists? p) p))))
+      (cond ((starts? "gerbil/runtime/" id) (let (p (string-append runtime "/" (path-strip-directory id) ".scm")) (and (file-exists? p) p)))
+            ((in out))
+            ((not (starts? "gerbil/" id)) (in std))
+            (else #f))))
+  (def (lookup id)
+    (let (file (file-of id)) (and file (cons (read-file-string file) file))))
+  (def (parts path) (filter (lambda (x) (not (member x '("" ".")))) (string-split path #\/)))
+  (def (absolute path) (path-normalize (path-expand path)))
+  (def (locate module from)              ; the path of an import-js, from the program's directory
+    (let* ((inside (if (starts? package module) (substring module (string-length package) (string-length module)) module))
+           (q (let loop ((i 0)) (cond ((= i (string-length from)) #f) ((char=? (string-ref from i) #\?) i) (else (loop (+ i 1))))))
+           (path (if q (substring from 0 q) from))
+           (query (if q (substring from q (string-length from)) ""))
+           (target (relative (normal-parts (append (parts (absolute source)) (let (l (reverse (parts inside))) (if (null? l) [] (reverse (cdr l)))) (parts path)))
+                             (parts (absolute directory)))))
+      (string-append (if (starts? "../" target) target (string-append "./" target)) query)))
+  (def result (link-program modules: lookup roots: roots files?: (and files #t) merge: merge locate: locate))
+  (def (get k) (cdr (assoc k result)))
+  (for-each (lambda (w) (with ([module importer message] w) (display (string-append "gerbil web: " (or importer "") ": " module ": " message "\n") (current-error-port))))
+            (get "warnings"))
+  (when (pair? (get "errors"))
+    (for-each (lambda (w) (with ([module importer message] w) (display (string-append "gerbil web: " module ": " message "\n") (current-error-port))))
+              (get "errors"))
+    (exit 1))
+  (write-string (get "program"))
+  (when files
+    (write-file-string (string-append files ".files") (get "files"))
+    (write-file-string (string-append files ".files.json") (manifest->json (get "manifest")))))

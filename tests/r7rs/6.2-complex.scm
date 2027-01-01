@@ -50,6 +50,7 @@
 (check (list (magnitude 3+4i) (magnitude -5) (angle 5) (angle 1.5)) => '(5 5 0 0.0))
 (check-near (/ (magnitude 3e200+4e200i) 1e200) => 5)
 (check (list (magnitude +inf.0+nan.0i) (magnitude 0.0+0.0i)) => '(+inf.0 0.0))
+(check (map (lambda (z) (nan? (magnitude z))) '(0.0+nan.0i -0.0+nan.0i +nan.0+0.0i 0+nan.0i)) => '(#t #t #t #t))
 (check-near (angle -1) => 3.141592653589793)
 (check-near (angle -1-i) => -2.356194490192345)
 (check (near? (make-polar 1 1) 0.54030230586814+0.841470984807897i) => #t)

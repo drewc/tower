@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """smp.py [test ...]: compiles smp.scm with Tower's --gambit and the Gambit stand-in, and runs its tests with TOWER_CORES=1, 2 and 4.
 A test that does not print "ok" within a minute fails. make check-gambit-smp runs all of them."""
-import glob, os, shutil, subprocess, sys, tempfile, time
+import os, shutil, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(HERE + "/../../..")
 TESTS = ["cas", "locks", "mailbox", "dispatch", "shared", "stand-in", "quiet"]
 
 with tempfile.TemporaryDirectory(prefix="smp.") as work:
-    for f in glob.glob(HERE + "/../gambit*.s*") + [HERE + "/smp.scm"]:
+    for f in [HERE + "/smp.scm"]:
         shutil.copy(f, work)
     c = subprocess.run([ROOT + "/bin/tower", "--gambit", "smp.scm", "-o", "smp"], cwd=work, capture_output=True, text=True)
     if c.returncode:

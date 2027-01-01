@@ -124,13 +124,71 @@
     ("#s64" 27 #f #f) ("#u64" 28 #f #f)))
 (define %keywords (make-table))         ; the bytes of a name -> keyword
 (define %keywords-lock (new-mutex))
+;; For WebAssembly the program's keywords are static data: a vector of them, until somebody asks for a keyword by name (src/r7rs-compile.scm).
+(define %static-keywords #f)
+(define (%set-static-keywords! v) (set! %static-keywords v))
+(define (%enter-static-keywords!)
+  (vector-for-each (lambda (k) (table-set! %keywords (text->utf8 (%keyword-text k)) k)) %static-keywords)
+  (set! %static-keywords #f))
+;; The keyword of that name (its bytes) if there is one; makes none.
+(define (%find-keyword name)
+  (with-mutex %keywords-lock
+    (if %static-keywords (%enter-static-keywords!))
+    (table-ref %keywords name #f)))
 (define (%string->keyword t)
   (let ((name (text->utf8 t)))
     (with-mutex %keywords-lock
+      (if %static-keywords (%enter-static-keywords!))
       (or (table-ref %keywords name #f)
           (let ((k (make-%keyword (%constant-text (text-chars (%subtext t 0 (%text-length t)))))))
             (table-set! %keywords name k)
             k)))))
+
+;; A constant of the program that cannot be static data: see `built-literal' in src/r7rs-compile.scm. It gets the steps that make it, and
+;; the procedures that they call, so that only what a program has in its constants is in it. A step is a number with its operands:
+;;     0 x        x, which is static data         4 f      what procedure f makes of the last two
+;;     1 f        what procedure f makes of       5 k v n  a new pair (v 0) or vector (v 1) of n, which is number k
+;;                the last one                    6 n      the last n go into the one made before them
+;;     2          a pair of the last two          7 k      number k once more
+;;     3 n        a vector of the last n
+(define (%list->f64vector l)
+  (let ((v (make-f64vector (length l) 0.)))
+    (let fill ((i 0) (l l))
+      (if (null? l) v (begin (f64vector-set! v i (car l)) (fill (+ i 1) (cdr l)))))))
+(define (%build-literal steps . procedures)
+  (define made (make-table))
+  (define (procedure i) (list-ref procedures (vector-ref steps i)))
+  (define (pop-into n stack f)           ; calls (f values rest) with the last n, in the order in which they were made
+    (let loop ((n n) (stack stack) (values '()))
+      (if (= n 0) (f values stack) (loop (- n 1) (cdr stack) (cons (car stack) values)))))
+  (let next ((i 0) (stack '()))
+    (if (= i (vector-length steps)) (car stack)
+        (case (vector-ref steps i)
+          ((0) (next (+ i 2) (cons (vector-ref steps (+ i 1)) stack)))
+          ((1) (next (+ i 2) (cons ((procedure (+ i 1)) (car stack)) (cdr stack))))
+          ((2) (next (+ i 1) (cons (cons (cadr stack) (car stack)) (cddr stack))))
+          ((3) (pop-into (vector-ref steps (+ i 1)) stack (lambda (values rest) (next (+ i 2) (cons (list->vector values) rest)))))
+          ((4) (next (+ i 2) (cons ((procedure (+ i 1)) (cadr stack) (car stack)) (cddr stack))))
+          ((5) (let ((x (if (= (vector-ref steps (+ i 2)) 0) (cons #f #f) (make-vector (vector-ref steps (+ i 3)) #f))))
+                 (table-set! made (vector-ref steps (+ i 1)) x)
+                 (next (+ i 4) (cons x stack))))
+          ((6) (pop-into (vector-ref steps (+ i 1)) stack
+                         (lambda (values rest)
+                           (let ((x (car rest)))
+                             (if (pair? x) (begin (set-car! x (car values)) (set-cdr! x (cadr values)))
+                                 (let fill ((j 0) (l values)) (when (pair? l) (vector-set! x j (car l)) (fill (+ j 1) (cdr l)))))
+                             (next (+ i 2) rest)))))
+          (else (next (+ i 2) (cons (table-ref made (vector-ref steps (+ i 1)) #f) stack)))))))
+
+;; The constants of a program that are a string or a keyword (src/r7rs-compile.scm). There are thousands, and each should cost one call where it is
+;; made: so these two call themselves, which is never done, and the optimizer does not copy them there.
+(define (%literal-text bytes) (if bytes (utf8->text bytes) (%literal-text bytes)))
+(define (%literal-keyword bytes) (if bytes (%string->keyword (utf8->text bytes)) (%literal-keyword bytes)))
+;; For WebAssembly all of a kind at once: v has the bytes of each, and then what they are the bytes of.
+(define (%literal-texts! v)
+  (do ((i 0 (+ i 1))) ((= i (vector-length v)) v) (vector-set! v i (utf8->text (vector-ref v i)))))
+(define (%literal-keywords! v)
+  (do ((i 0 (+ i 1))) ((= i (vector-length v)) v) (vector-set! v i (%string->keyword (utf8->text (vector-ref v i))))))
 (define (%keyword->string k)
   (if (%keyword? k) (%keyword-text k) (%wrong 'keyword->string "not a keyword" k)))
 

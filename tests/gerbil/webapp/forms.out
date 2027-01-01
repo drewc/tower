@@ -1,0 +1,31 @@
+js: 3 
+js!: 2 
+js-object: "{\"name\":\"x\",\"n\":2,\"list\":[1,2]}" 
+js-object*: "{\"a\":1}" 
+js-get: 2 
+js-put!: 7 
+js-call: 9 
+js-apply: 42 
+js-new: 1970 
+js-global: +nan.0 
+js-key: "name" 
+js-sync: #(10 20 30) 
+a procedure waits: 25 
+six: #(6 42) 
+scheme: #t 
+foreign: 4 
+error: raised 
+js-sync from an event: "false true" 
+js-sync's value from a timer: 50 
+js-sync's error from a timer: #t 
+js-sync cannot wait: "would block in a synchronous call" 
+js-sync raises a value of JavaScript: "Error mine undefined" 
+js-sync raises an error: "Error no 1 2 object" 
+js-sync leaves dynamic-wind: "Error no object" 
+what it wound: (in out) 
+js-sync in js-sync: 30 
+a procedure in JavaScript in a procedure: #(100 200) 
+js-sync raises through JavaScript through js-sync: "Error Error: deep object" 
+js-sync from an event, raising and nested: "30 late" 
+with-catch inside js-sync: "caught" 
+js-sync after them all: 6 

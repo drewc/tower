@@ -33,6 +33,21 @@
         memcpy(STRING_BYTES(s), p, bytes);                                  \
     } while (0)
 
+/* (%set-file-times path atime mtime): the access and modification times, in microseconds since 1970 */
+SEGMENT(rt_set_file_times)
+{
+    char path[PATH_BYTES];
+    if (!IS_FIXNUM(a2) || !IS_FIXNUM(a3)) FAIL("%set-file-times", a2, a3);
+    int error = c_path(a1, path);
+    if (error) RETURN(FIX(error));
+    sword at = UNFIX(a2), mt = UNFIX(a3);
+    struct timespec t[2] = { { (time_t)(at / 1000000), (long)((at % 1000000) * 1000) },
+                             { (time_t)(mt / 1000000), (long)((mt % 1000000) * 1000) } };
+    if (t[0].tv_nsec < 0) { t[0].tv_sec -= 1; t[0].tv_nsec += 1000000000; }
+    if (t[1].tv_nsec < 0) { t[1].tv_sec -= 1; t[1].tv_nsec += 1000000000; }
+    RESULT(utimensat(AT_FDCWD, path, t, 0));
+}
+
 /* (%change-files what path to): 0 delete the file, 1 or the empty directory; 2 make a directory; 3 rename */
 SEGMENT(rt_change_files)
 {
@@ -51,24 +66,37 @@ SEGMENT(rt_change_files)
     }
 }
 
-static sword file_status(const char *path, word what)
+/* what: 0 type (S_IFMT), 1 mode, 2 size, 3 mtime seconds, 4 mtime nanoseconds, 5 device, 6 inode, 7 links,
+** 8 owner, 9 group, 10 atime seconds, 11 ctime seconds */
+static sword file_status(const char *path, word follow, word what)
 {
     struct stat s;
-    if (stat(path, &s) < 0) return -errno;
-    if (what == FIX(0)) return S_ISREG(s.st_mode) ? 0 : S_ISDIR(s.st_mode) ? 1 : 2;
-    if (what == FIX(1)) return s.st_size;
-    sword t = (sword)s.st_mtim.tv_sec * 1000000 + s.st_mtim.tv_nsec / 1000;
-    return t < 0 ? 0 : t;
+    if ((follow == FIX(0) ? lstat(path, &s) : stat(path, &s)) < 0) return -errno;
+    switch (UNFIX(what)) {
+    case 0: return s.st_mode & S_IFMT;
+    case 1: return s.st_mode & 07777;
+    case 2: return s.st_size;
+    case 3: return (sword)s.st_mtim.tv_sec;
+    case 4: return (sword)s.st_mtim.tv_nsec;
+    case 5: return (sword)s.st_dev;
+    case 6: return (sword)s.st_ino;
+    case 7: return (sword)s.st_nlink;
+    case 8: return (sword)s.st_uid;
+    case 9: return (sword)s.st_gid;
+    case 10: return (sword)s.st_atim.tv_sec;
+    case 11: return (sword)s.st_ctim.tv_sec;
+    default: return 0;
+    }
 }
 
-/* (%file-status path what): 0 the type: 0 file, 1 directory, 2 other; 1 the size;
-** 2 when it was changed, in microseconds since 1970 */
+/* (%file-status path what follow): 1 to follow a symbolic link; what as in file_status */
 SEGMENT(rt_file_status)
 {
     char path[PATH_BYTES];
+    if (!IS_FIXNUM(a2) || !IS_FIXNUM(a3)) FAIL("%file-status", a2, a3);
     int error = c_path(a1, path);
     if (error) RETURN(FIX(error));
-    RETURN(FIX(REPLAYED('s', file_status(path, a2))));
+    RETURN(FIX(REPLAYED('s', file_status(path, a3, a2))));
 }
 
 static sword open_directory(const char *path)

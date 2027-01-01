@@ -1,7 +1,8 @@
 ;; What is particular to our eval. It must be the same in an executable, which contains
 ;; its own front end, as with `tower run', where it is that of the compiler.
 (define-library (inside) (export one) (import (scheme base)) (begin (define one 1)))
-(import (scheme base) (scheme eval) (scheme repl) (tower threads) (inside) (libraries asks) (only (libraries native) doubled) (check))
+(import (scheme base) (scheme eval) (scheme repl) (tower threads) (inside) (libraries asks) (only (libraries native) doubled) (check)
+        (only (srfi 151) bit-count) (only (tower core) last-pair))
 
 (define of-the-program 2)
 (define base (environment '(scheme base)))
@@ -26,6 +27,12 @@
 (check (begin (eval '(define shared 3) (interaction-environment)) shared) => 3)
 (check-error (eval '(define of-the-program (car 5)) (interaction-environment)))
 (check (eval 'of-the-program (interaction-environment)) => 9)
+(check of-the-program => 2)
+;; Also with --whole, where only what something may use is there: what a library passes on under another name, what comes from
+;; (tower core), and what a library that is only loaded at run time takes from there.
+(check (eval '(bit-count 7) (interaction-environment)) => 3)
+(check (eval '(last-pair '(1 2)) (interaction-environment)) => '(2))
+(check (eval '(list (top 3/4) (bytevector? (first-word (string->symbol "s")))) (environment '(scheme base) '(libraries words))) => '(3 #t))
 ;; Constants are the objects given.
 (define data (list "a" 100000000000000000000 1/2))
 (check (eq? (eval (list 'quote data) base) data) => #t)

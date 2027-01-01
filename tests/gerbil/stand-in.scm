@@ -1,0 +1,86 @@
+;; What the stand-in for Gambit must do as Gambit does, and once did not: gambit.sld. It says "stand-in: ok", or what is wrong. See stand-in.sh.
+(import (scheme base) (scheme write) (only (scheme process-context) exit) (except (gambit) call-with-values values) (prefix (only (gambit) call-with-values values) g:)
+        (prefix (only (tower threads) spawn thread-join) t:) (only (tower host) define-host host-declare))
+(define failures 0)
+(define (check what a b) (if (not (equal? a b)) (begin (set! failures (+ failures 1)) (display (list "FAILED" what a "instead of" b)) (newline))))
+
+;; ---- Continuations. f is called in tail position, and so is what is grafted: neither needs memory (stand-in.sh gives little).
+(define-syntax capture (syntax-rules () ((_ k e ...) (continuation-capture (lambda (k) e ...)))))
+(check 'return (+ 1 (capture k (|##continuation-return| k 41))) 42)
+(check 'no-return (+ 1 (capture k 1)) 2)
+(check 'graft (list 'a (capture k (|##continuation-graft| k (lambda (x y) (list x y)) 1 2))) '(a (1 2)))
+(define log '())
+(define (note x) (set! log (cons x log)))
+(dynamic-wind (lambda () (note 'in))
+              (lambda () (capture k (dynamic-wind (lambda () (note 'in2)) (lambda () (|##continuation-graft| k (lambda () (note 'there)))) (lambda () (note 'out2)))))
+              (lambda () (note 'out)))
+(check 'winds (reverse log) '(in in2 out2 there out))
+(define p (make-parameter 1))
+(check 'parameter-of-graft (capture k (parameterize ((p 2)) (|##continuation-graft| k (lambda () (p))))) 1)
+(check 'parameter-of-return (parameterize ((p 3)) (capture k (parameterize ((p 2)) (|##continuation-return| k (p))))) 2)
+(check 'tail (let loop ((n 3000000)) (if (= n 0) 'end (capture k (loop (- n 1))))) 'end)
+(check 'tail-graft (let loop ((n 3000000)) (if (= n 0) 'end (capture k (|##continuation-graft| k (lambda () (loop (- n 1))))))) 'end)
+(check 'again (let* ((saved #f) (l '()) (x (capture k (set! saved k) 0))) (set! l (cons x l)) (if (< x 3) (|##continuation-return| saved (+ x 1)) l)) '(3 2 1 0))
+
+;; ---- Several values are an object
+(define (values->list thunk) (g:call-with-values thunk list))
+(check 'values (map values->list (list (lambda () (g:values)) (lambda () 1) (lambda () (g:values 1 2)) (lambda () (g:values 1 2 3)) (lambda () (g:values 1 2 3 4)))) '(() (1) (1 2) (1 2 3) (1 2 3 4)))
+(check 'values-of-call/cc (values->list (lambda () (call/cc (lambda (k) (k 1 2 3))))) '(1 2 3))
+
+;; ---- Structures of all sizes; and is one of a type?
+(define (type id super) (|##structure| |##type-type| id id 0 super '#()))
+(define base (type 'test#base::t #f)) (define derived (type 'test#derived::t base))
+(do ((n 0 (+ n 1))) ((= n 12))
+  (let ((s (apply |##structure| derived (iota n))))
+    (check 'fields (let loop ((i n) (l '())) (if (= i 0) l (loop (- i 1) (cons (|##vector-ref| s i) l)))) (iota n))
+    (check 'instance (list (|##structure-instance-of?| s 'test#base::t) (|##structure-instance-of?| s 'test#derived::t) (|##structure-direct-instance-of?| s 'test#base::t)
+                           (|##structure-direct-instance-of?| s 'test#derived::t) (|##structure-instance-of?| s 'test#other::t)) '(#t #t #f #t #f))))
+(define-record-type ours (make-ours a) ours? (a ours-a))
+(check 'not-a-structure (map (lambda (x) (or (|##structure-instance-of?| x 'test#base::t) (|##structure-direct-instance-of?| x 'test#base::t))) (list (make-ours 1) 1 "a" '() (vector 1))) '(#f #f #f #f #f))
+
+;; ---- Symbols, numbers
+(check 'symbol->string (list (eq? (symbol->string 'abc) (symbol->string 'abc)) (symbol->string 'λx)) '(#t "λx"))
+(define counts (make-vector 10 0))
+(do ((i 0 (+ i 1))) ((= i 100000)) (let ((r (random-integer 10))) (vector-set! counts r (+ 1 (vector-ref counts r)))))
+(check 'random (vector-map (lambda (n) (< 9000 n 11000)) counts) (make-vector 10 #t))
+
+;; ---- Reading characters: bytes of all lengths, lines and columns, the end
+(define port (open-input-string "aλ\n€😀b"))
+(define (where) (list (input-port-line port) (input-port-column port) (input-port-char-position port)))
+(check 'read-char (let loop ((l '())) (let* ((p (peek-char port)) (c (read-char port))) (if (eof-object? c) (list (eof-object? p) (reverse l)) (loop (cons (list (eqv? p c) c (where)) l)))))
+       '(#t ((#t #\a (1 2 1)) (#t #\λ (1 3 2)) (#t #\newline (2 1 3)) (#t #\€ (2 2 4)) (#t #\😀 (2 3 5)) (#t #\b (2 4 6)))))
+(check 'at-the-end (list (eof-object? (read-char port)) (where)) '(#t (2 4 6)))
+(check 'read-char-of-current (parameterize ((current-input-port (open-input-string "xy"))) (let* ((a (read-char)) (b (peek-char))) (list a b (read-char)))) '(#\x #\y #\y))
+
+;; ---- What is shrunk stays where it is
+(define keep '())
+(define (try size n)
+  (let* ((b (make-bytevector size 7)) (v (make-vector size 'x)) (s (make-string size #\a)) (w (make-string size #\λ)) (after (vector 1 2 3)))
+    (u8vector-shrink! b n) (vector-shrink! v n) (string-shrink! s n) (string-shrink! w n)
+    (set! keep (cons (list n b v s w after) (if (> (length keep) 50) '() keep)))
+    (check 'b b (make-bytevector n 7)) (check 'v v (make-vector n 'x)) (check 's s (make-string n #\a)) (check 'w w (make-string n #\λ)) (check 'after after (vector 1 2 3))
+    (check 'append (bytevector-append b b) (make-bytevector (* 2 n) 7))))
+(do ((round 0 (+ round 1))) ((= round 3))
+  (do ((size 0 (+ size 1))) ((= size 40)) (do ((n 0 (+ n 1))) ((> n size)) (try size n)))
+  (for-each (lambda (size) (for-each (lambda (n) (try size n)) (list 0 1 100 (- size 9) (- size 1) size))) '(1000 40000 300000))
+  (for-each (lambda (l) (check 'kept (bytevector-length (cadr l)) (car l)) (check 'kept (vector-length (list-ref l 2)) (car l))) keep))
+
+;; ---- ##vector-cas! is a lock for several processors
+(define v (vector 0 #f)) (define n 0)
+(define (work) (do ((i 0 (+ i 1))) ((= i 200000)) (let again () (if (not (eqv? 0 (|##vector-cas!| v 0 1 0))) (again))) (set! n (+ n 1)) (|##vector-cas!| v 0 0 1)))
+(for-each t:thread-join (map (lambda (i) (t:spawn work)) '(1 2 3 4)))
+(check 'cas n 800000)
+;; ---- A process as C code of Gerbil starts one: the child leaves with a status, or waits for a signal
+(host-declare (c "#include <unistd.h>\nstatic void exit_with(void *n) { if (*(int *)n < 0) for (;;) pause(); _exit(*(int *)n); }"))
+(define-host (start-child (start pointer) (n int)) any (c "return ((uint64_t (*)(void (*)(void *), void *))start)(exit_with, &n);"))
+(define (status-at-the-end p) (or (|##os-device-process-status| p) (begin (|##wait-for-io!| (|##make-io-condvar-for-event| p) #t) (status-at-the-end p))))
+(define start (|##os-device-process-fork-function|))
+(define children (map (lambda (n) (process-device (start-child start n))) '(0 3 100 -1 77)))
+(check 'foreign (map foreign? children) '(#t #t #t #t #t))
+(check 'running (|##os-device-process-status| (list-ref children 3)) #f)
+(check 'signal (|##os-device-process-signal| (list-ref children 3) 9) 0)
+(check 'status (map status-at-the-end children) (list 0 (* 3 256) (* 100 256) 9 (* 77 256)))
+(check 'status-again (map |##os-device-process-status| children) (list 0 (* 3 256) (* 100 256) 9 (* 77 256)))
+(check 'signal-after-the-end (|##os-device-process-signal| (car children) 9) 0)
+(if (= failures 0) (begin (display "stand-in: ok") (newline)))
+(exit (if (= failures 0) 0 1))

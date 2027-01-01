@@ -1,0 +1,9 @@
+(loaded (a b text 2.5 #(1 2) 123456789012345678901234567890 1.0e300 x) 8 (program string 1.5))
+other threads ran: #t
+42
+(4 144 (second text a) #t #(fresh (1 2 3)))
+no-such-module: refused
+no-such-module: refused
+foreign: refused
+side: imported
+status 0

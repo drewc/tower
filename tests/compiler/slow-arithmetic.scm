@@ -1,4 +1,4 @@
-;; Calls of slow arithmetic push their frame without a space test: see segment-cost in src/backend-c.scm. Here
+;; Calls of slow arithmetic push their frame without a space test: see segment-cost in src/segments.scm. Here
 ;; those frames are as large as that allows, and right before them a segment takes as much as it may without
 ;; asking. To be run with -DCHECK_HEAP and small blocks.
 (exact-numbers)

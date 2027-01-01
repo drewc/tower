@@ -1,0 +1,23 @@
+#!/bin/sh
+# Takes the place of the C compiler when Gerbil's build links an executable: see gsc. The objects are the Scheme of the modules, in the order of their
+# initialization; from these Tower makes one program. GERBIL_TOWER_KEEP=directory: what is made on the way stays there.
+here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../.." && pwd)
+output=a.out link=
+for x; do
+    shift
+    case $last$x in
+        -o*) [ "$last" ] && output=$x ;;
+        *-link.o|*__.o|*_.o) ;;
+        *.o) set -- "$@" "$x" ;;
+        -L|-lgambit|-lgerbil|-ldl|-lm|-lpthread) ;;
+        -l*|-L*) link="$link $x" ;;
+    esac
+    last=; [ "$x" = -o ] && last=-o
+done
+case $output in /*) ;; *) output=$PWD/$output ;; esac
+if [ "$GERBIL_TOWER_KEEP" ]; then mkdir -p "$GERBIL_TOWER_KEEP"; tmp=$(cd "$GERBIL_TOWER_KEEP" && pwd); else tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; fi
+cp "$here"/gambit*.s* "$tmp" &&
+python3 -I "$here/convert.py" -names "$here/names.txt" "$here/gambit.sld" "$@" > "$tmp/program.scm" &&
+cc=$(sed -n 's/^;cc-options://p' "$@" | sed 's/-\([DI]\) /-\1/g' | tr ' ' '\n' | sort -u | grep -v '^-g$\|^-I$\|/lib/static$' | tr '\n' ' ')
+cd "$tmp" && CFLAGS="$CFLAGS $cc" "${TOWER:-$root/bin/tower}" program.scm --extensible $link -o "$output" &&
+sed -n 's/^(define \([^ ]*\) gambit:.*/\1/p' program.scm > "$output.replaced"         # for gsc

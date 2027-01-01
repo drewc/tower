@@ -4,13 +4,13 @@
 #     tools/compile-and-run program.scm arg...
 #
 # The compiled program is kept in build/programs, until it, the compiler, the
-# library or the runtime change. Exit status 99 means that compilation failed.
+# library or the runtime change. OPTIONS are for bin/tower. Exit status 99 means that compilation failed.
 export TOWER_LANGUAGE=core              # of files without imports
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 program=$1; shift
 source=$(cd "$(dirname "$program")" && pwd)/$(basename "$program") || exit 99
-options=$(echo "$CC $CFLAGS $OPT$TOWER_CHECK_TYPES" | cksum | cut -d' ' -f1)      # another program for each set of options
+options=$(echo "$CC $CFLAGS $OPT$TOWER_CHECK_TYPES$OPTIONS" | cksum | cut -d' ' -f1)      # another program for each set of options
 compiled=$root/build/programs/$(echo "${source#"$root"/}" | tr / -)-$options
 mkdir -p "$root/build/programs"
 
@@ -20,7 +20,7 @@ if [ ! -x "$compiled" ] || [ -n "$(find "$(dirname "$source")"/*.scm "$root"/lib
     # Others may be doing the same: finish elsewhere, then move it into place.
     new=$(mktemp "$compiled.XXXXXX") || exit 99
     # What the compiler says is no output of the program: shown only if it fails.
-    "$root/bin/tower" "$program" -o "$new" 2>"$new.log" || { cat "$new.log" >&2; rm -f "$new" "$new.log"; exit 99; }
+    "$root/bin/tower" $OPTIONS "$program" -o "$new" 2>"$new.log" || { cat "$new.log" >&2; rm -f "$new" "$new.log"; exit 99; }
     rm "$new.log"
     mv "$new" "$compiled"
 fi

@@ -45,9 +45,8 @@ AROUND = {
     '': ('', ''),
     'in-loop': ('(let loop ((j 0)) (when (< j 3)\n', '\n(loop (+ j 1))))'),
     'after-call': ('(note x) (let loop ((j 0)) (when (< j 3)\n', '\n(loop (+ j 1))))')}
-# How many forms of a kind the program has that is compiled. gcc needs most of the time, so there are only as many as it
-# takes for the segments of a procedure to repeat more than they may (freely-repeated in src/backend-c.scm); the others never
-# do. To see from where on, compare --table with that of a compiler in which freely-repeated is very large.
+# How many forms of a kind the program has that is compiled. gcc needs most of the time, so there are more only of those that go on behind
+# calls: enough that what follows a join is too long to be copied (`little' in src/segments.scm).
 MANY = {'assert': 18, 'let': 18, 'when': 28, 'when in-loop': 28, 'when after-call': 28}
 FEW = 5
 KINDS = [*FORMS, 'cond in-loop', 'when in-loop', 'when after-call', 'if after-call', 'clauses', 'quoted']

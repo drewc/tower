@@ -25,7 +25,7 @@ def flonum_text(x):                     # the layout of lib/numbers.scm
     point = len(digits) + e             # 0.digits * 10^point
     if 0 < point <= 21: s = digits + '0' * e + '.0' if e >= 0 else digits[:point] + '.' + digits[point:]
     elif -6 < point <= 0: s = '0.' + '0' * -point + digits
-    else: s = digits[0] + ('.' + digits[1:] if len(digits) > 1 else '') + f'e{point - 1}'
+    else: s = digits[0] + '.' + (digits[1:] or '0') + f'e{point - 1}'
     return sign + s
 
 def flonum():

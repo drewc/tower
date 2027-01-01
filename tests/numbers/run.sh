@@ -45,8 +45,10 @@ variant addresses "-O1 -g -fsanitize=address,undefined" numbers; all_cores addre
 variant races "-O1 -g -fsanitize=thread" numbers; all_cores races
 #@ elementary
 variant elementary -O2 elementary; run elementary
+#@ elementary-fused long
 # The same bits if the C compiler may fuse products and sums
 variant elementary-fused "-O3 -march=native -ffp-contract=fast" elementary; run elementary-fused
+#@ elementary-tables
 if command -v python3 >/dev/null; then python3 "$here/elementary.py" >"$tmp/out" 2>&1 || { fail elementary.py $?; cat "$tmp/out"; }; fi
 #@ flonums long
 variant flonums -O2 flonums; run flonums

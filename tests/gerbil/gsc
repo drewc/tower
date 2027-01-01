@@ -1,0 +1,42 @@
+#!/bin/sh
+# Takes the place of Gambit's compiler `gsc' in the scripts of Gerbil's build, which are not changed. What the scripts take for the C and the objects of an
+# executable is the Scheme itself: Tower compiles whole programs from Scheme, and `gcc' beside this file makes the executable of it. What is asked of us:
+#
+#   gsc -c ... m.scm              -> m.c
+#   gsc -link -o l.c a.c b.c ...  -> l.c, which nobody needs
+#   gsc -obj ... m.c              -> m.o
+#   gsc ... m.scm                 -> m.o1, machine code that a running Gerbil loads: docs/EXTENSIONS.md
+#
+# The program that loads it is the one that calls us, or the program GERBIL_TOWER_FOR.
+here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../.." && pwd)
+mode=load output= cc= ld= files=
+for last; do :; done
+while [ $# -gt 0 ]; do
+    case $1 in
+        -c|-link|-obj) mode=$1 ;;
+        -o) output=$2; shift ;;
+        -cc-options) for o in $2; do [ "$o" = -g ] || cc="$cc $o"; done; shift ;;     # -g: gcc would need twice the time, for lines of C that nobody sees
+        -ld-options) ld="$ld $2"; shift ;;
+        -e|-prelude|-postlude) shift ;;
+        *.c) files="$files $1" ;;
+    esac
+    shift
+done
+case $mode in
+    -c) cp "$last" "${output:-${last%.scm}.c}" ;;
+    -link)
+        echo "/* made by Tower's stand-in for gsc */" > "$output"
+        case $last in *.scm) cp "$last" "${last%.scm}.c" ;; esac ;;     # a whole program in one file: gsc compiles that, too
+    -obj)
+        for file in $files; do
+            to=${output:-${file%.c}.o}
+            cp "$file" "$to"; [ -z "$cc" ] || echo ";cc-options:$cc" >> "$to"       # for gcc
+        done ;;
+    load)
+        [ -z "$GERBIL_TOWER_NO_CODE" ] || exit 0
+        for=${GERBIL_TOWER_FOR:-$(readlink "/proc/$PPID/exe")}
+        tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+        ln -s "$here"/gambit*.s* "$tmp"
+        python3 -I "$here/convert.py" -module "$for.replaced" "$here/gambit.sld" "$last" > "$tmp/module.scm" &&
+        (cd "$tmp" && CFLAGS="$CFLAGS$cc" LDFLAGS="$LDFLAGS$ld" "${TOWER:-$root/bin/tower}" --extension module.scm -o module.so) && mv "$tmp/module.so" "${output:-${last%.scm}.o1}" ;;
+esac

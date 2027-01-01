@@ -154,9 +154,10 @@
          (set! inside '())
          (start! b2 (with-comment (string-append "loop header: " (symbol->string (name-of l)) " " (in-parentheses params)) '() (label-line l)))
          (walk body b2)))))
-  (define (in-frame x)                   ; see `pack' in live.scm
-    (if (pack? x) (string-append ", the closure with " (string-join (map (lambda (e) (text (car e))) (pack-vars x)) ", "))
-        (string-append ", " (text x))))
+  (define (in-frame x)                   ; see `pack' in live.scm, `hole' in blocks.scm
+    (cond ((hole? x) "")
+          ((pack? x) (string-append ", the closure with " (string-join (map (lambda (e) (text (car e))) (pack-vars x)) ", ")))
+          (else (string-append ", " (text x)))))
 
   (let ((title (with-output-to-string (lambda () (write-limited (cons label source-params) (current-output) 6 40)))))
     (walk body (start! (new-block 'entry) "entry " (in-parentheses params)))

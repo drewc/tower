@@ -98,8 +98,8 @@ BAD SCHEDULE, found in run 1 (N ms): error in thread 2: uncaught exception: oops
     changes its dynamic state   (lambda, lib/r7rs/threads.scm)
 (11 steps on things that only one thread uses are not shown)
 the error:
-  0 in %fail-thread (lib/threads.scm): t = #<thread>, c = oops, _ = #f
+  0 in %fail-thread (lib/threads.scm): c = oops, t = #<thread>, _ = #f
   1 in r7:raise (lib/r7rs/control.scm): x = oops
-  2 in start (lib/threads.scm): t = #<thread>
+  2 in start (lib/threads.scm)
 to repeat it: 'schedule '((0 10) (1 12))
 #t

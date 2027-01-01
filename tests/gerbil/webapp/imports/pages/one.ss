@@ -1,0 +1,7 @@
+(import :std/js ../say ./shared)
+(export)
+(import-js (default: d) "../plain.js")
+(import-js (default: word) "./word.js")
+(defstruct point (x y))
+(def p (make-point 1 2))
+(say "one runs" shared word d (point-y p) (js "globalThis.loaded"))

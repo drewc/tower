@@ -24,6 +24,7 @@
 (include "../../../src/lower.scm")
 (include "../../../src/facts.scm")
 (include "../../../src/improve.scm")
+(include "../../../src/inline.scm")
 (include "../../../src/places.scm")
 (include "../../../src/live.scm")
 (include "../../../src/image.scm")

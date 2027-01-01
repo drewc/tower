@@ -12,5 +12,5 @@
   0 in thread-join (lib/threads.scm:N): saved = ()
   1 in %parallel (lib/threads.scm:N): _ = (#<thread 3>)
   2 in texts (tests/debug/threads.scm:4)
-  3 in %main: _ = "101", _ = "7"
+  3 in %main: _ = "7", _ = "101"
 1> exit status 70

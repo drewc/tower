@@ -37,7 +37,7 @@ for name in languages backtrace separate; do
 done
 { bin/tower tests/specialize/separate.scm -c --explain -o "$tmp/separate.c" 2>&1
   bin/tower run tests/specialize/own.scm
-  bin/tower run tests/specialize/r7rs.scm 2>&1
+  TOWER_CACHE="$tmp/cache" bin/tower run tests/specialize/r7rs.scm 2>&1         # the note comes when it is compiled, once
   bin/tower tests/specialize/low.scm --explain -o "$tmp/low" 2>&1 && "$tmp/low"; } | grep -v "^tower: compiling the library" > "$tmp/explain"
 check explain
 # The same again, when all is compiled already; and what became of the modules

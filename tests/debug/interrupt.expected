@@ -1,10 +1,10 @@
 error: interrupted; ,go to go on
-  0 in count-squares (tests/debug/interrupt.scm:5): _ = 0, squares = 15, i = 100, x = 0.5525578488603781, n = 1000
+  0 in count-squares (tests/debug/interrupt.scm:5): n = 1000, i = 101, squares = 15, x = 0.5531104067092384
   1 in %main
-1>   0 in count-squares (tests/debug/interrupt.scm:5): _ = 0, squares = 15, i = 100, x = 0.5525578488603781, n = 1000
-1> 100
+1>   0 in count-squares (tests/debug/interrupt.scm:5): n = 1000, i = 101, squares = 15, x = 0.5531104067092384
+1> 101
 1> (1000 15)
-1>   0 in count-squares (tests/debug/interrupt.scm:5): _ = 0, squares = 15, i = 100, x = 0.5525578488603781, n = 1000
+1>   0 in count-squares (tests/debug/interrupt.scm:5): n = 1000, i = 101, squares = 15, x = 0.5531104067092384
   1 in %main
 1> (143 1.3584619661177992)
 status 0

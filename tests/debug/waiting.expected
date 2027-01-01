@@ -1,5 +1,5 @@
 > > > error: deadlock: all threads are waiting for each other
-  0 in %receive! (lib/threads.scm:N): _ = #<thread main>, c = #<channel with 0 items>
+  0 in %receive! (lib/threads.scm:N): c = #<channel with 0 items>, _ = #<thread main>
   1 in wait-for-value (typed:2): name = first
 1> error: car: not a pair: 1
 2> nothing was interrupted

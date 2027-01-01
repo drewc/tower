@@ -4,6 +4,7 @@
     bench/real/run.py [name ...]
         --system S,S    of tower, tower-whole (with --whole), gambit, chez, count (Tower with tools/count-blocks: millions of
                         instructions, of the program with the library and of the runtime in C); default tower.
+                        count-whole: that with --whole, to measure what src/kinds.scm does
                         generational, count-generational: the same with the other garbage collector, docs/GENERATIONS.md
         --runs N        the least CPU time of so many runs, by turns with the other systems (1)
         --small         small inputs: a test, not a measurement. The systems are compared with each other, not with expected/
@@ -77,7 +78,7 @@ def build(system, name, source):
                     f'(compile-program "{name}.scm" "{name}.so") (compile-whole-program "{name}.wpo" "{name}")')
         command = [CHEZ[0], '--script', 'build.ss']
     else:
-        command = [ROOT + ('/tools/count-blocks' if system.startswith('count') else '/bin/tower')] + ['--whole'] * (system == 'tower-whole') \
+        command = [ROOT + ('/tools/count-blocks' if system.startswith('count') else '/bin/tower')] + ['--whole'] * system.endswith('whole') \
             + ['-o', name, name + '.scm']
     with open(f'{dir}/{name}.scm', 'w', encoding='utf-8') as f:
         f.write(source)

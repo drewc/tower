@@ -1,0 +1,7 @@
+shared runs
+one runs: 42
+done
+measured: yes
+asked for two ahead: yes
+cold files asked for while a file was on its way: none
+cold files of one and shared asked for: yes

@@ -17,12 +17,10 @@
 ;;                     call_f doing the conversions, the call, and what it takes
 ;;                     to block or be called back
 
-(define host-target 'c)
-
 (for-each (lambda (e) (table-set! op-templates (car e) (cdr e)))
-  '((%host-set-type n #f "host_set_type(UNFIX($1), $2)")
-    (%host-set-export n #f "host_set_export(UNFIX($1), $2)")
-    (%host-watch n #f "host_watch($1)")))
+  '((%host-set-type n "host_set_type(UNFIX($1), $2)")
+    (%host-set-export n "host_set_export(UNFIX($1), $2)")
+    (%host-watch n "host_watch($1)")))
 
 ;; What generate-c needs to know about a function: its C names.
 (define-record c-function
@@ -86,16 +84,14 @@
       generated-line))
 (define generated-line "#line 1 \"generated code\"\n")
 
-;; The name of a parameter in C: foo-bar is foo_bar.
+;; The name of a parameter in C: foo-bar is foo_bar, and `if', which C keeps for itself, is if_.
 (define c-keywords
   '("auto" "break" "case" "char" "const" "continue" "default" "do" "double" "else" "enum" "extern" "float" "for"
     "goto" "if" "inline" "int" "long" "register" "restrict" "return" "short" "signed" "sizeof" "static" "struct"
     "switch" "typedef" "union" "unsigned" "void" "volatile" "while" "bool" "true" "false" "nullptr" "asm" "typeof"))
 (define (parameter-c name)
   (let ((c (c-name name)))
-    (if (or (member c c-keywords) (char-numeric? (string-ref c 0)))
-        (error "this parameter of a host function cannot have the same name in C, use another:" name))
-    c))
+    (if (member c c-keywords) (string-append c "_") c)))
 
 ;; Is the text just a name, an expression, or statements?
 (define (c-text-kind s)
@@ -318,8 +314,9 @@
                       functions)
             (for-each (lambda (t) (if (host-type-release t) (emit "void " (release-name t) "(void *);\n"))) types)
             (emit "\n#if !defined(PART) || PART == 0\n")
-            (if (any (lambda (f) (any (lambda (t) (eq? t 'any)) (cons (host-function-result f) (map cdr (host-function-params f)))))
-                     functions)
+            (if (or (or native-module? (pair? module-objects))        ; it has the declarations of the libraries, but not all that they are for
+                    (any (lambda (f) (any (lambda (t) (eq? t 'any)) (cons (host-function-result f) (map cdr (host-function-params f)))))
+                         functions))
                 (emit "#include \"word.h\"\n"))
             (for-each (lambda (d) (emit (line-directive d) (host-code-text d) "\n")) (reverse host-declarations))
             (emit generated-line)
@@ -510,7 +507,7 @@
     (set! place-count 0)
     (set! temporary-counter 0)
     (set! this-info (info-constant! (vector (host-function-name f) (map car params) '() #f)))
-    (set! blamed (place-c this-info))
+    (set! blamed '())
 
     ;; The call. While it blocks we may not look at our values, so all conversions come first.
     (emit "\n\n/* " (comment-text (host-function-name f) (map car params)) " */\n"

@@ -1,0 +1,11 @@
+;; A module of another package, in a folder of its own, which only JavaScript imports.
+(import :std/js)
+(export greeting greet! make-adder (rename: fallback default))
+(extern namespace: #f scheme)
+(import-js (shout) "./shout.js")
+(def greeting "hello")
+(def (greet! who) (string-append greeting " " who))
+(def (make-adder n) (lambda (x) (+ x n)))
+(def fallback 7)
+(for-each (lambda (x) (display x) (display " ")) (list "words runs" (js "@1@('loud')" shout)))
+(newline)

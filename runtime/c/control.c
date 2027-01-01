@@ -82,7 +82,7 @@ int signals_pending(void)
             }                                                                               \
         if (vm.thread != FALSE && MAY_NOTICE() && UNLIKELY(IS_CLOSURE(THREAD_PENDING(vm.thread)))) { \
             word f = THREAD_PENDING(vm.thread);                                             \
-            if (compare_and_swap(&THREAD_PENDING(vm.thread), f, FALSE)) { JUMP0(ENTRY_OF(f, 0), f); } \
+            if (compare_and_swap((word *)&THREAD_PENDING(vm.thread), f, FALSE)) { JUMP0(ENTRY_OF(f, 0), f); } \
         }                                                                                   \
     } while (0)
 
@@ -99,16 +99,16 @@ int signals_pending(void)
 /*
 ** A program that is recorded or replayed is only interrupted when it has no more
 ** fuel (replay.c); other tests that fail are about space, and may fail at other places
-** the next time.
+** the next time. A test that failed for lack of fuel only must not take a new region or collect: a run that is
+** observed, and so has more events, has to put all objects at the same addresses. Only the test itself knows: it may have popped words
+** that we get back, or not have looked at space at all.
 */
 #ifdef REPLAY
 # define TEST_FAILED(words)                                                                  \
-    int fuel_ = vm.fuel >= 0;                                                               \
-    int space_ = SPACE_LEFT >= vm.reserve + (words) * sizeof(word)
+    int fuel_ = vm.fuel >= 0, space_ = vm.enough
 # define ENTER_RUNTIME(words, returning)                                                    \
     do {                                                                                    \
         if (fuel_) replay_observe(returning);                                               \
-        /* An event must not change when we collect: our frame has taken some space. */    \
         if (fuel_ || !space_) enter_runtime(&vm, words);                                    \
     } while (0)
 # define HANDLE_EVENT(returning)                                                            \
@@ -137,6 +137,8 @@ int signals_pending(void)
 ** segment address is a multiple of 16, hence a valid fixnum.
 **
 **     [CODE(rt_restart)] [segment] [n] [self or NOTHING] [argument 1] ... [argument n]
+**
+** What a jump has pushed for the segment (PUSH in vm.h) comes behind them, and so belongs to this frame.
 */
 #define PUSH_RETRY_FRAME()                                                                  \
     size_t n = vm.retry_count & (WITH_SELF - 1), words = vm.retry_count >> 16;              \
@@ -160,6 +162,10 @@ SEGMENT(rt_retry)
     END_TURN();
     RETURN(VOID);
 }
+
+/* What a segment finds where its frame would be, or in its closure, until it asks whether it is resumed. It may load a word, a variable of a closure
+** in the frame, or a double. So each word points to the beginning, and that looks like a flonum. */
+word rt_no_frame[NO_FRAME + RESERVE] = { HEADER(KIND_FLONUM, 1), [1 ... NO_FRAME + RESERVE - 1] = TAG_PTR(rt_no_frame, TAG_OBJECT) };
 
 /* Where to cut a stack that was left behind: a frame ends where the next return address is. */
 static inline word *whole_frames(word *to, word *end)
@@ -279,7 +285,8 @@ static void check_stop(word *sp, word *hp) { CHECK_SPACE(); }           /* with 
 word rt_stop(word *sp, segment s, word self, int n, ...)
 {
     va_list arguments;
-    LATE_FRAME(n + 3, rt_restart);
+    sp -= n + 4;
+    sp[0] = CODE(rt_restart);
     SAVED(1) = (word)(uintptr_t)s;
     SAVED(2) = FIX(n);
     SAVED(3) = self;
@@ -296,11 +303,13 @@ word rt_stop(word *sp, segment s, word self, int n, ...)
 word rt_stop_returning(word *sp, word value, segment back, int n, ...)
 {
     va_list saved;
-    LATE_FRAME(n, back);
+    sp -= n + 1;
+    sp[0] = CODE(back);
     va_start(saved, n);
     for (int i = 1; i <= n; i++) SAVED(i) = va_arg(saved, word);
     va_end(saved);
-    LATE_FRAME(1, rt_return_again);
+    sp -= 2;
+    sp[0] = CODE(rt_return_again);
     SAVED(1) = value;
     check_stop(sp, vm.hp);
     vm.sp = sp;
@@ -313,7 +322,7 @@ void rt_stopped(int *pause)
 {
     int limit = __atomic_load_n(&vm.reserve, __ATOMIC_RELAXED) != RESERVE_BYTES
         || (char *)vm.sp - (char *)vm.floor < (sword)RESERVE_BYTES
-        || (char *)vm.floor - (char *)vm.hp < (sword)(2 * RESERVE_BYTES);
+        || (char *)vm.heap_end - (char *)vm.hp < (sword)RESERVE_BYTES;
     if (!limit) __atomic_store_n(pause, DIRECT_PAUSE, __ATOMIC_RELAXED);
 }
 
@@ -344,7 +353,7 @@ SEGMENT(rt_collect_rest)
 /* `self' is a procedure that does not say that it takes n arguments, or something else: see CALL_1 in vm.h. */
 #define CALL_WITH(n)                                                        \
     if (UNLIKELY(!IS_CLOSURE(self))) TRAP(vm.blamed, intern("call", 4, &vm), self, FIX(n)); \
-    GOTO ENTRY_OF(self, n)(sp, hp, self, a1, a2, a3);
+    JUMP3(ENTRY_OF(self, n), self, a1, a2, a3);
 #define OTHER_CALL_CODE(n)                                                  \
     SEGMENT(rt_tail_call_##n) { CALL_WITH(n) }                              \
     SEGMENT(rt_call_##n) { vm.blamed = FALSE; CALL_WITH(n) }
@@ -518,6 +527,18 @@ SEGMENT(rt_call_cc_or)
 {
     POLL(rt_call_cc_or, 2);
     CALL_CC(a2);
+}
+
+word rt_dynamic_binding(word key)
+{
+    __typeof__(FOUND_AT(key)) found = FOUND_AT(key);
+    word binding = FALSE;
+    for (word l = vm.dynamic; IS_PAIR(l); l = CDR(l)) {
+        if (l == found->state && key == found->key) { binding = found->binding; break; }    /* only a few bindings more than last time */
+        if (CAR(CAR(l)) == key) { binding = CAR(l); break; }
+    }
+    found->state = vm.dynamic, found->key = key, found->binding = binding;
+    return binding;
 }
 
 /* Is there no dynamic-wind between these dynamic states? Its binding has the key #t: see lib/r7rs/control.scm. We only look at

@@ -9,11 +9,26 @@
 #                                   it is slow at other places than the usual program
 #     tower prog.scm -c -o prog.c   stop at the C code; without -o, print it
 #     tower prog.c   -o prog        start from the C code
+#     tower --to core prog.scm      stop after a stage of the compiler, core, optimized, lowered, ir or segments, and print what there
+#                                   is, or write it with -o: docs/COMPILER-LIBRARY.md
+#     tower --wasm prog.scm -o prog.wasm   for WebAssembly, without C compiler; without -o, prog.wasm here. All at once, with
+#                                   the library. To run it: node runtime/wasm/tower.js prog.wasm arg ...; or compile and run
+#                                   at once with tower run --wasm prog.scm arg ... (needs node): docs/BACKENDS.md
 #     tower prog.scm -o prog --explain   what became of each (specialized ...)
 #     tower prog.scm -o prog --strict    stop if a variable is unbound or defined twice, or a
 #                                   call has a wrong number of arguments; else a warning
+#     tower prog.scm -o prog --no-eval  without eval, load and environments when it runs, for Scheme: much smaller
+#                                   if the program mentions them, and whoever calls them gets an error
+#     tower prog.scm -o prog --short-backtraces  backtraces show no variables: smaller
+#     tower prog.scm -o prog.wasm --wasm --backtraces full|separate|none
+#     tower prog.scm -o prog.wasm --wasm --hashed-names  prog.DIGEST.wasm and so on, named in prog.json
+#     tower prog.scm -o prog.wasm --wasm --level small  smaller for a browser: --small, names and eval left out (docs/BACKENDS.md)
+#     tower prog.scm -o prog.wasm --wasm --path-map OLD=NEW   files whose names start with OLD are named NEW... in what is made
+#                                      WebAssembly: what backtraces and the names of procedures need is in the program (full, the
+#                                      default), in prog.debug, fetched when first needed (separate, the default with --small), or nowhere
 #     tower prog.scm -o prog --safe  with all tests, in spite of (declare (not safe)) in the program: docs/HINTS.md.
 #                                   Also: tower --safe run prog.scm
+#     tower prog.scm -o prog --small  less C, so gcc is done sooner; with --wasm a smaller module (docs/BACKENDS.md, "--small")
 #     tower --gc=generational prog.scm -o prog   with the other garbage collector: docs/GENERATIONS.md. Most of its pauses are
 #                                   short, also with much data; a store into an object takes a little longer. The usual one is --gc=copying.
 #                                   Also: tower run --gc=generational prog.scm, and debug and profile; and without a program, the REPL
@@ -59,7 +74,7 @@
 # ask for libraries itself, with (host-link (c "-lz")).
 #
 # Environment: CC, CFLAGS (added), LDFLAGS, OPT (-O3 for the program; -O2 for the library, and with --whole or -g),
-# JOBS (C compilers to run at once), TOWER_COMPILER (build/tower-compiler; not for R7RS),
+# JOBS (C compilers to run at once), TOWER_STORE (a directory for objects by content, to be shared: docs/COMPILE-TIME.md), TOWER_COMPILER (build/tower-compiler; not for R7RS),
 # TOWER_LANGUAGE (tower, r7rs or core: the language of files without imports, and of the REPL, if no option says it),
 # TOWER_CACHE (a directory for compiled modules, instead of .tower next to each),
 # TOWER_REPLAY (build/tower-replay, the same with -DREPLAY; not for R7RS), TOWER_GC (generational: the same as that option).
@@ -72,11 +87,25 @@ compiler=${TOWER_COMPILER:-$root/build/tower-compiler}
 # Our static data are full of addresses. The loader has to be told where: in 24 bytes for each of them, or like this
 # in a small fraction of it. LDFLAGS comes later, so it can say -Wl,-z,nopack-relative-relocs.
 relocations=-Wl,-z,pack-relative-relocs
+[ ! -f "$root/build/no-relr" ] || relocations=      # a linker that only warns that it cannot do this: see the Makefile
 # What a program does not use of the library stays out: docs/RUNTIME.md, "What gets into an executable".
 # It leaves the entries of dropped code in .debug_frame, which is small if it is compressed.
 collect=-Wl,-z,start-stop-gc,--gc-sections,--compress-debug-sections=zlib       # one word, -z first: src/run.scm knows it
 case $LDFLAGS in *-fuse-ld=*) relocations= collect= ;; esac   # gold does not know them, and stops
-optimize=${OPT:--O2} output= options= only_c= input= debug= link= define= language= strictly= safely= whole= gambit=
+optimize=${OPT:--O2} output= options= only_c= input= debug= link= define= language= strictly= safely= whole= stage= gambit= wasm= host= loadable=
+
+# What a module and the program that it is loaded into must agree on: Tower (compiler, library, runtime), the C compiler's kind, major version and
+# machine (they differ in how arguments are passed), the collector and the sanitizers.
+native_abi() {                 # ... and (gambit), whose definitions may be in a module's code
+    { cat "$root/build/version" "$root"/lib/gambit/*.s*; ${CC:-gcc} -dumpversion | cut -d. -f1; ${CC:-gcc} -dumpmachine; ${CC:-gcc} --version | grep -o clang | head -n 1
+      echo "$TOWER_GC"; case "$optimize $CFLAGS" in *-fsanitize*) echo sanitize ;; esac
+      [ -n "$TOWER_NO_MUSTTAIL" ] && echo trampoline
+      case " $CFLAGS " in *" -DTOWER_TRAMPOLINE "*) echo trampoline ;; esac
+      printf 'int g(int); int f(int x) { __attribute__((musttail)) return g(x); }' | ${CC:-gcc} -Werror -S -x c - -o /dev/null >/dev/null 2>&1 || echo trampoline
+    } | sha256sum | cut -c 1-16
+}
+[ "$1" != --native-abi ] || { native_abi; exit; }
+[ "$1" != --link-options ] || { echo "$relocations $collect $LDFLAGS"; exit; }       # for src/run.scm
 
 fail() { echo "tower: $*" >&2; exit 64; }
 # Is this program, or without a name the REPL, in Scheme: ours, which is R7RS with extensions, or pure R7RS? An option says it, or else imports, a language defined by a file
@@ -106,7 +135,30 @@ only_copying() { ! is_generational || fail "$1 works only with the copying colle
 choose_running_compiler() {
     is_generational && [ -z "$TOWER_COMPILER" ] || return 0
     compiler=$compiler-generational
-    CFLAGS= OPT= LDFLAGS= JOBS=${JOBS:-2} make -s -C "$root" "build/$(basename "$compiler")" >&2
+    CFLAGS= OPT= LDFLAGS= JOBS=${JOBS:-2} remake "build/$(basename "$compiler")"
+}
+# What is made when it is first needed. An installed Tower (make install) has no Makefile: it has only what was installed.
+remake() { [ -f "$root/Makefile" ] || fail "this is an installed Tower, which does not have $1: use one in its source tree"; make -s -C "$root" "$1" >&2; }
+# For --gambit programs linked with modules, or that load them: (gambit) and what it uses, and `eval', each an object made once. $1: gambit or
+# eval; $2: --no-eval or nothing. The file is $made. As the library archive (--archive): written aside, renamed, and one at a time.
+gambit_object() {
+    place=$root/build
+    [ -w "$place" ] || [ -z "$TOWER_CACHE" ] || { mkdir -p "$TOWER_CACHE"; place=$(cd "$TOWER_CACHE" && pwd); }
+    key=$({ native_abi; echo "$optimize $CFLAGS"; cat "$root/build/version"; } | cksum | cut -d' ' -f1)
+    made=$place/tower-r7rs-$1${2#-}-$key.o
+    stale() { [ ! -f "$made" ] || { [ -f "$root/Makefile" ] && { [ "$compiler" -nt "$made" ] || [ -n "$(find "$root/lib" -name '*.s*' -newer "$made" | head -n 1)" ]; }; }; }
+    stale || return 0
+    [ -w "$place" ] || fail "cannot write $made; TOWER_CACHE=directory chooses another place"
+    if command -v flock >/dev/null; then exec 8>"$made.lock"; flock 8; fi
+    if stale; then
+        echo "tower: compiling ($1) for programs with modules, once" >&2
+        aside=$(mktemp -d "$made.XXXXXX") || fail "cannot write in $place"
+        : >"$aside/empty.scm"
+        OPT=$optimize "$compiler" "$aside/empty.scm" --gambit $2 "--$1-object" --native-abi "$(native_abi)" --library "$root/lib/" -o "$aside/o.o" &&
+            mv "$aside/o.o" "$made"
+        status=$?; rm -rf "$aside"; [ $status = 0 ] || exit $status
+    fi
+    if command -v flock >/dev/null; then exec 8>&-; fi
 }
 check_built() { [ -x "$compiler" ] || fail "$compiler does not exist yet: run make in $root"; }
 
@@ -275,7 +327,7 @@ with_replay() {                         # core or r7rs, then its arguments
     only_copying "recording and replaying"
     case $1 in r7rs) replayer=$root/build/tower-r7rs-replay; pure ;; *) replayer=${TOWER_REPLAY:-$root/build/tower-replay} ;; esac
     shift
-    [ -n "$TOWER_REPLAY" ] && [ "$replayer" = "$TOWER_REPLAY" ] || JOBS=${JOBS:-2} make -s -C "$root" "build/$(basename "$replayer")" >&2
+    [ -n "$TOWER_REPLAY" ] && [ "$replayer" = "$TOWER_REPLAY" ] || JOBS=${JOBS:-2} remake "build/$(basename "$replayer")"
     CFLAGS="$CFLAGS -DREPLAY" exec "$replayer" --library "$root/lib/" $strictly $safely "$@"
 }
 language_of_log() {                     # it starts with what src/replay.scm has written
@@ -287,13 +339,17 @@ language_of_log() {                     # it starts with what src/replay.scm has
 case $TOWER_GC in ''|copying|generational) ;; *) fail "TOWER_GC is $TOWER_GC, not copying or generational" ;; esac
 if [ "$1" = --archive ]; then
     place=$root/build version=
+    # Installed, another version may be installed over this one: then what was compiled before must not be taken for its own.
+    [ -f "$root/Makefile" ] || version=$(cat "$root/build/version")
     [ -w "$place" ] || [ -z "$TOWER_CACHE" ] || {       # where other installations may have put theirs
         mkdir -p "$TOWER_CACHE"; place=$(cd "$TOWER_CACHE" && pwd); version=$(cat "$root/build/version"); }
     is_generational && collector=-generational || collector=
-    options=$(echo "$CC $optimize $CFLAGS$version$TOWER_CHECK_TYPES$collector" | cksum | cut -d' ' -f1)
+    options=$(echo "$CC $optimize $CFLAGS$version$TOWER_CHECK_TYPES$collector$TOWER_NO_MUSTTAIL" | cksum | cut -d' ' -f1)
     case $2 in exact) with=-exact ;; *) with= ;; esac
     library=$place/$(basename "$compiler")$with-library-$options.a
-    outdated() { [ ! -f "$library.leaves" ] || [ ! "$library" -nt "$compiler" ] || [ ! "$library" -nt "$root/build/runtime.a" ]; }
+    # Installed, the name says which version it is for, and whoever copied it may not have kept the times of the files.
+    outdated() { [ ! -f "$library.leaves" ] || [ ! -f "$library" ] ||
+        { [ -f "$root/Makefile" ] && { [ ! "$library" -nt "$compiler" ] || [ ! "$library" -nt "$root/build/runtime.a" ]; }; }; }
     if outdated; then
         [ -w "$place" ] || fail "cannot write the compiled library in $place; TOWER_CACHE=directory chooses another place, --whole does without"
         # If several programs are compiled at once, one compiles the library, and the others wait for it. Without flock, each does it.
@@ -328,6 +384,7 @@ esac
 case "$1 $2" in                          # for a command, the option can come first or second
     "--safe run"|"--safe profile"|"--safe record") safely=--safe; shift ;;
     "run --safe"|"profile --safe"|"record --safe") safely=--safe command=$1; shift 2; set -- "$command" "$@" ;;
+    "--wasm run") shift 2; set -- run --wasm "$@" ;;
 esac
 case $1$2 in
     --corerun|--coredebug|--coreprofile|--corerecord|--coreexplore|--r7rsrun|--r7rsdebug|--r7rsprofile|--r7rsrecord|--r7rsexplore|--corecfg|--r7rscfg|--towerrun|--towerdebug|--towerprofile|--towerrecord|--towerexplore|--towercfg)
@@ -387,6 +444,15 @@ case $1 in
         check_built; shift
         exec "$compiler" --library "$root/lib/" $strictly --cfg "$@" ;;
     run|debug|profile)
+        if [ "$1 $2" = "run --wasm" ]; then
+            [ $# -gt 2 ] || fail "usage: tower run --wasm prog.scm argument ..."
+            command -v node >/dev/null || fail "tower run --wasm needs node (Node.js) to run the program: it is not installed, or not in PATH. tower --wasm only compiles"
+            program=$3; shift 3
+            temporary=$(mktemp -d); trap 'rm -rf "$temporary"' EXIT
+            "$0" ${language:+--$language} $safely --wasm "$program" -o "$temporary/program.wasm"
+            status=0; node "$root/runtime/wasm/tower.js" "$temporary/program.wasm" "$@" || status=$?
+            exit $status
+        fi
         if [ "$1 $2" = "debug --replay" ]; then
             [ $# = 3 ] || fail "usage: tower debug --replay log"
             check_input "$3"
@@ -412,29 +478,47 @@ case $1 in
         exec "$compiler" --library "$root/lib/" $strictly $safely "$command" "$@" ;;
 esac
 steps=                                  # is this for the exploration of schedules?
+objects=                                # of tower --loadable-module, a line each
 while [ $# -gt 0 ]; do
     case $1 in
         -o) [ $# -gt 1 ] || fail "-o needs the name of a file"
             output=$2; shift ;;
         -g) debug=1 optimize="-O1 -g -fsanitize=address,undefined" ;;
         -c) only_c=1 ;;
-        --explain|--strict|--safe) options="$options $1" ;;
+        --to) [ $# -gt 1 ] || fail "--to needs a stage: core, optimized, lowered, ir or segments"
+            stage=$2; shift ;;
+        --explain|--strict|--safe|--small|--no-eval|--short-backtraces|--hashed-names|--eval|--function-names) options="$options $1" ;;
+        --level) options="$options $1 $2"; shift ;;
+        --backtraces|--path-map) [ $# -gt 1 ] || fail "$1 needs a value"
+            options="$options $1 $2"; shift ;;
         --whole) whole=1 ;;
+        --extension) extension=1 ;;
+        --extensible) link="$link -rdynamic -Wl,--gc-keep-exported" ;;    # what an extension calls must be there, and have a name
+        --wasm) wasm=1 ;;
+        --with-modules) host=1; options="$options $1" ;;     # docs/MODULES.md
+        --loadable-module) loadable=1; options="$options $1" ;;
+        --cc-option) [ $# -gt 1 ] || fail "--cc-option needs an option of the C compiler"; define="$define $2"; shift ;;
+        --ld-option) [ $# -gt 1 ] || fail "--ld-option needs an option of the linker"; link="$link $2"; shift ;;
+        --base) [ -n "$loadable" ] && [ $# -gt 1 ] || fail "--base goes with --wasm, or after --loadable-module"; shift ;;   # a module fits any program
         -s) ;;                          # separately: that is what we do anyway
         -[ID]*) define="$define $1" ;;
-        -[lL]*|*.o|*.a|*.so) link="$link $1" ;;
+        *.o) if grep -aq "tower-object" "$1" 2>/dev/null; then objects="$objects$1
+"; else link="$link $1"; fi ;;
+        -[lL]*|*.a|*.so) link="$link $1" ;;
         --core|--r7rs|--tower) language=${1#--} ;;
         --gambit) gambit=1 ;;
         --gc=*) set_collector "${1#--gc=}" ;;
+        --keep) [ $# -gt 1 ] || fail "--keep needs the name of a file"; options="$options --keep $2"; shift ;;
         --steps) steps=--steps; only_copying "tower explore" ;;
         -*) fail "unknown option $1 (tower --help shows them all)" ;;
+        *.c) if [ -n "$input" ]; then link="$link $1"; else input=$1; fi ;;
         *)  [ -z "$input" ] || fail "one program at a time: $input or $1? (To run a program with arguments: tower run)"
             input=$1 ;;
     esac
     shift
 done
 if [ -z "$input" ]; then
-    [ -z "$output$only_c$debug$link$define$whole" ] || fail "which program? (tower --help shows how to use this command)"
+    [ -z "$output$only_c$debug$link$define$whole$wasm" ] || fail "which program? (tower --help shows how to use this command)"
     choose_compiler
     choose_running_compiler
     check_built
@@ -444,9 +528,40 @@ check_input "$input"
 case $input in *.c) ;; *)
     choose_compiler "$input"; options="$options $strictly" ;;
 esac
+if [ -n "$stage" ]; then
+    check_built
+    exec "$compiler" --library "$root/lib/" $options --to "$stage" "$input" ${output:+-o "$output"}
+fi
+if [ -n "$wasm" ]; then                 # the compiler writes the module itself; a module is always the whole program
+    case $input in *.c) fail "--wasm compiles Scheme, not C" ;; esac
+    [ -z "$only_c$debug$link$define$steps" ] || fail "--wasm does not go with -c, -g, -D, -I, -l, object files or tower explore"
+    ! is_generational || fail "--wasm has the copying collector only: without --gc=generational"
+    check_built
+    name=${input##*/}
+    output=${output:-${name%.*}.wasm}
+    [ -w "$(dirname "$output")" ] || fail "cannot write in $(dirname "$output")"
+    exec "$compiler" "$input" $options --library "$root/lib/" --wasm -o "$output"
+fi
+if [ -n "$loadable" ]; then             # a shared object for programs built --with-modules; LDFLAGS and -l, object files go into it
+    case $input in *.c) fail "--loadable-module compiles Scheme, not C" ;; esac
+    [ -z "$only_c$debug$steps$whole$host" ] && [ -n "$output" ] || fail "usage: tower --loadable-module module.scm -o file"
+    check_built
+    # -O3 as for a program's own code in one file: with -O2 its direct recursions are not unrolled (ack took 1.7 times as long)
+    export OPT="${OPT:--O3}" CFLAGS="$CFLAGS$define" LDFLAGS="$LDFLAGS$link"
+    exec "$compiler" "$input" $options --native-abi "$(native_abi)" --library "$root/lib/" -o "$output"
+fi
 if [ -n "$only_c" ]; then
     check_built
     exec "$compiler" "$input" $steps $options --library "$root/lib/" ${output:+-o "$output"}
+fi
+
+if [ -n "$extension" ]; then
+    case $compiler in *r7rs) ;; *) fail "--extension is for R7RS programs, and those in Tower's own language" ;; esac
+    [ -z "$whole$debug$steps$only_c" ] || fail "--extension does not go with --whole, -g, -c or tower explore"
+    check_built
+    name=${input##*/}
+    export OPT="${OPT:--O3}" CFLAGS="$CFLAGS$define" LINK="$link $LDFLAGS"
+    exec "$compiler" --library "$root/lib/" $options --extension "$input" "${output:-${name%.*}.so}"
 fi
 
 output=${output:-a.out}
@@ -454,8 +569,24 @@ output=${output:-a.out}
 case $input in *.c) whole=1 ;; *) check_built; ! hides "$input" || whole=1 ;; esac
 
 if [ -z "$whole$debug$steps" ]; then    # the compiler links, and calls us with --archive
+    # A program that modules are loaded into keeps all of the runtime and the library, and they can find it.
+    [ -z "$host" ] || { collect=-Wl,--export-dynamic; options="$options --native-abi $(native_abi)"; }
     export LIBRARY_OPT="$optimize" OPT="${OPT:--O3}" LIBRARY_CFLAGS="$CFLAGS" CFLAGS="$CFLAGS$define" LINK="$relocations $collect $link $LDFLAGS" TOWER="$0" TOWER_COMPILER="$compiler"
-    exec "$compiler" --library "$root/lib/" $options --separate "$input" "$output"
+    set --
+    if [ -n "$gambit" ] && [ -n "$objects$host" ]; then     # (gambit) is linked, not compiled: the same for all such programs
+        case " $options " in *" --no-eval "*) without=--no-eval ;; *) without= ;; esac
+        OPT=$LIBRARY_OPT; export CFLAGS="$LIBRARY_CFLAGS"
+        gambit_object eval "$without"; set -- --module-object "$made"
+        gambit_object gambit "$without"; set -- "$@" --module-object "$made"
+        export OPT="-O3" CFLAGS="$LIBRARY_CFLAGS$define"
+        [ -n "$host" ] || options="$options --native-abi $(native_abi)"
+    fi
+    old=$IFS; IFS='
+'
+    for o in $objects; do set -- "$@" --module-object "$o"; done
+    IFS=$old
+    [ -z "$objects" ] || [ -n "$gambit" ] || fail "objects of --loadable-module are linked with --gambit programs"
+    exec "$compiler" --library "$root/lib/" $options "$@" --separate "$input" "$output"
 fi
 
 temporary=$(mktemp -d); trap 'rm -rf "$temporary"' EXIT
@@ -470,7 +601,17 @@ esac
 sed '/^#include "vm.h"$/q' "$c" | grep -q '^#define GENERATIONAL 1$' && generational=-generational CFLAGS="$CFLAGS -DGENERATIONAL=1" || generational=
 
 link="$relocations $define $link $LDFLAGS $(sed -n '2s/^.*LINK=\(.*\) \*\/$/\1/p' "$c") -lpthread -lm"
-flags="-std=gnu23 -ftrack-macro-expansion=0 -fno-math-errno $optimize $CFLAGS -w ${steps:+-DEXPLORE}"
+# Options of GCC that another compiler may not have: each only if this one knows it
+known() { if ${CC:-gcc} -Werror "$1" -E -x c /dev/null >/dev/null 2>&1; then echo "$1"; fi; }
+# C23, or its name before the compilers agreed on one (clang before 18, gcc before 14: -std=gnu2x)
+cstd=$(known -std=gnu23); [ -n "$cstd" ] || cstd=$(known -std=gnu2x)
+# Segments jump to each other with musttail (GCC 15, clang 18). Without one (GCC 14 and older), they return to a loop instead: slower
+# but it builds. TOWER_NO_MUSTTAIL=1 says so anywhere, to test it. See vm.h, TOWER_TRAMPOLINE.
+trampoline=
+if [ -n "$TOWER_NO_MUSTTAIL" ] || ! printf 'int g(int); int f(int x) { __attribute__((musttail)) return g(x); }' | ${CC:-gcc} $cstd -Werror -S -x c - -o /dev/null >/dev/null 2>&1
+then trampoline=-DTOWER_TRAMPOLINE; fi
+# -fseparate-named-sections (clang): the linker drops the tables of the library one by one, as gcc has it by the names in vm.h
+flags="$cstd $trampoline $(known -ftrack-macro-expansion=0) $(known -fseparate-named-sections) -fno-math-errno $optimize $CFLAGS -w ${steps:+-DEXPLORE}"
 case $output in *.a) flags="$flags -ffunction-sections -fdata-sections" ;; esac      # see collect
 case $flags in *-fsanitize*) frames= ;; *) frames=-DFRAMES_FOR_GDB ;; esac       # for what we generate: see vm.h. -g has sanitizers, too
 cc() { ${CC:-gcc} $flags -I"$root/runtime/c" "$@"; }
@@ -481,43 +622,60 @@ mkdir "$parts" 2>/dev/null || { parts=$temporary/parts; mkdir "$parts"; }
 trap 'rm -rf "$temporary" "$parts"' EXIT
 FILE=$c TO=$parts/ awk -f "$root/runtime/c/parts.awk" < "$c"
 
+# In the directory TOWER_STORE, objects are kept: make says so for all that it compiles, the tests, too. The name of an object is a hash of all that
+# gcc makes it from, so it does not matter which program it was for, or where that is. Not with -g, as then lines of the whole file are in
+# it. Host code may include other headers, of which the hash says nothing: a part that did is not kept, nor any if the code can tell where or
+# when it is compiled. src/run.scm does the same for modules. docs/COMPILE-TIME.md
+store=$TOWER_STORE plain=yes key=
+case " $flags" in *' -g'*) plain= ;; esac
+[ "$(grep '^#include' "$c")" = '#include "vm.h"' ] || plain=${plain:+host}
+[ "$plain" != host ] || ! grep -qE '\<(__LINE__|__FILE__|__FILE_NAME__|__BASE_FILE__|__DATE__|__TIME__|__TIMESTAMP__|__COUNTER__|__has_include|__has_embed|assert)\>|# *embed' "$c" || plain=
+[ -z "$store" ] || mkdir -p "$store"
+set_key() {                             # what gcc reads but the source: its options, and headers in runtime/c
+    options=$1; shift
+    [ -z "$store" ] || key=$({ echo "${CC:-gcc} $options"; ${CC:-gcc} -v; (cd "$root/runtime/c" && cat "$@"); } 2>&1 | sha256sum | cut -c 1-16)
+}
+# Standard input: `hash name' in each line. Those that are there are copied to $temporary/name.o. The others are compiled, several at once: by $1,
+# a text for the shell, which finds the name in $0; and then they are kept.
+compile_missing() {
+    while read -r hash name; do
+        if [ "$store" ] && [ "$plain" ]; then
+            echo "$hash-$key.o" >>"$temporary/used"
+            cp "$store/$hash-$key.o" "$temporary/$name.o" 2>/dev/null || printf '%s\n%s\n' "$name" "$store/$hash-$key.o"
+        else printf '%s\n\n' "$name"; fi
+    done | xargs -r -d '\n' -P "${JOBS:-$(nproc)}" -n 2 sh -c 'kept=$1; '"$1"' && { [ -z "$kept" ] || [ -s "$temporary/$0.others" ] || { cp "$temporary/$0.o" "$kept.$$" && mv "$kept.$$" "$kept"; }; }'
+}
+vectorize="-ftree-vectorize $(known -fvect-cost-model=dynamic)"
+export root temporary parts plain frames flags link vectorize; directory=$(dirname "$c") base=$(basename "$c"); export directory base
+
 # Parts with counted loops (src/counted.scm) are compiled for vector instructions; for others, that only takes time.
-# In the directory TOWER_PARTS, with nothing else in it, the objects are kept for the next time: make says so for the compiler.
-# Their names are hashes of all that gcc makes them from. That lines have moved does not matter without -g; with host code,
-# other headers may have changed.
-keep=$TOWER_PARTS
-case " $flags" in *' -g'*) keep= ;; esac
-[ "$(grep '^#include' "$c")" = '#include "vm.h"' ] || keep=
-if [ "$keep" ]; then
-    key=$({ echo "${CC:-gcc} $frames $flags $link $(basename "$c")"; ${CC:-gcc} -v; cat "$root"/runtime/c/*.h; } 2>&1 | sha256sum | cut -c 1-16)
-    (cd "$parts" && sha256sum */text) | while read -r hash part; do
-        part=${part%/text}; echo "$part $hash-$key.o" >>"$temporary/names"
-        cp "$keep/$hash-$key.o" "$temporary/$part.o" 2>/dev/null || echo "$part"
-    done
-else ls "$parts"; fi | xargs -r -P "${JOBS:-$(nproc)}" -I{} \
-    sh -c '! grep -q "_fast: {$" "$0" || set -- "$@" -ftree-vectorize -fvect-cost-model=dynamic; exec "$@"' "$parts/{}/text" \
-    ${CC:-gcc} $frames $flags -I"$root/runtime/c" -iquote "$(dirname "$c")" -ffile-prefix-map="$parts/{}/=" $link \
-    -DPART={} -c "$parts/{}/$(basename "$c")" -o "$temporary/{}.o"
+# What gcc gets is `text', without #line: so an object does not depend on the name of the file. If that fails, the message shall say the line.
+compile_part='
+    part=$parts/$0
+    set -- ${CC:-gcc} $frames $flags -I"$root/runtime/c" -iquote "$directory" -ffile-prefix-map="$part/=" $link -DPART=$0 -o "$temporary/$0.o" -c
+    ! grep -q "_fast: {$" "$part/text" || set -- "$@" $vectorize
+    [ "$plain" != host ] || set -- "$@" -MMD -MT "" -MF "$temporary/$0.d"
+    { [ "$plain" ] && "$@" -x c "$part/text" 2>/dev/null; } || "$@" "$part/$base" || exit
+    [ "$plain" != host ] || tr -s " \\\\" "\n" <"$temporary/$0.d" | grep -vxF -e : -e "" -e "$part/text" -e "$root/runtime/c/vm.h" -e "$root/runtime/c/word.h" \
+        -e "$root/runtime/c/hostcall.h" -e "$root/runtime/c/host.h" >"$temporary/$0.others"
+    true'
+set_key "$frames $flags $link" vm.h word.h hostcall.h host.h
+(cd "$parts" && sha256sum */text) | sed 's|/text$||' | compile_missing "$compile_part"
 
 # The runtime with default options is compiled once, by make. An archive, for -s, contains it.
 runtime=$root/build/runtime$generational.a
-[ -z "$generational" ] || [ "$CFLAGS" != " -DGENERATIONAL=1" ] || { CFLAGS=; [ ! -w "$root/build" ] || make -s -C "$root" "build/runtime$generational.a" >&2; }
-[ -z "$steps" ] || { runtime=$root/build/explore.a; [ ! -w "$root/build" ] || make -s -C "$root" build/explore.a >&2; }
+[ -z "$generational" ] || [ "$CFLAGS" != " -DGENERATIONAL=1" ] || { CFLAGS=; [ ! -w "$root/build" ] || [ ! -f "$root/Makefile" ] || make -s -C "$root" "build/runtime$generational.a" >&2; }
+[ -z "$steps" ] || { runtime=$root/build/explore.a; [ ! -w "$root/build" ] || [ ! -f "$root/Makefile" ] || make -s -C "$root" build/explore.a >&2; }
 case $output in *.a) runtime= ;; esac
 if [ -z "$runtime" ] || [ -n "$debug$CFLAGS" ] || [ ! -f "$runtime" ]; then
     runtime=
-    for f in "$root"/runtime/c/*.c; do cc -c "$f" -o "$temporary/$(basename "$f" .c).o"; done
+    set_key "$flags" $(cd "$root/runtime/c" && echo *.h)
+    (cd "$root/runtime/c" && sha256sum *.c) | sed 's/\.c$//' | compile_missing '${CC:-gcc} $flags -I"$root/runtime/c" -c "$root/runtime/c/$0.c" -o "$temporary/$0.o"'
 fi
 case $output in
     *.a) ar rcs "$output" "$temporary"/*.o ;;
     *)   cc "$temporary"/*.o ${runtime:+"$runtime"} -o "$output" $link
          objcopy --wildcard -N 'k_*' -N 's_*' "$output" ;;      # only the parts needed the names of places (vm.h) in the data
 esac
-if [ "$keep" ]; then                    # those of now, and no others
-    mkdir -p "$keep"; now=
-    while read -r part name; do
-        now="$now $name"
-        [ -f "$keep/$name" ] || { cp "$temporary/$part.o" "$keep/new" && mv "$keep/new" "$keep/$name"; }
-    done <"$temporary/names"
-    for f in "$keep"/*.o; do case "$now " in *" ${f##*/} "*) ;; *) rm "$f" ;; esac; done
-fi
+# tools/prune takes those first that were not used for the longest time
+[ ! -f "$temporary/used" ] || (cd "$store" && xargs touch -c <"$temporary/used")

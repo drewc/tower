@@ -1,0 +1,12 @@
+inside 1 
+2 
+to-stderr
+2 
+later 3 
+3 
+"an error that cannot be printed" 
+#t 
+"deeper" 
+4 
+0 
+status 0

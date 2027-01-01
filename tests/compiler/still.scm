@@ -1,0 +1,22 @@
+;; Raw objects of some size: the collector copies them once, then leaves them where they are, until too much between them is garbage (`copy_still' in runtime/c/heap.c).
+;; Each buffer says what is in it. Threads replace them at random, make some shorter, and look at all of them again. Prints ok.
+(import (scheme base) (scheme write) (scheme cxr) (scheme process-context) (tower threads))
+(define rounds (let ((l (command-line))) (if (pair? (cdr l)) (string->number (cadr l)) 3000)))
+(define (work id)
+  (define seed (+ 17 (* 1000 id)))
+  (define (random n) (set! seed (modulo (+ (* seed 1103515) 12345) 2147483647)) (modulo (quotient seed 7) n))
+  (define kept (make-vector 60 #f))
+  (define (sound? x)
+    (or (not x)
+        (let* ((b (car x)) (n (bytevector-length b)) (code (cadr x)))
+          (and (= n (caddr x))
+               (or (= n 0) (and (= (bytevector-u8-ref b 0) code) (= (bytevector-u8-ref b (- n 1)) code) (= (bytevector-u8-ref b (quotient n 2)) code)))
+               (string=? (cadddr x) (make-string (string-length (cadddr x)) (integer->char (+ 32 (modulo code 90)))))))))
+  (define (new)
+    (let ((code (random 256)) (n (case (random 4) ((0) (random 300)) ((1) (random 5000)) (else (random 20000)))))
+      (list (make-bytevector n code) code n (make-string (random 3000) (integer->char (+ 32 (modulo code 90)))))))
+  (do ((i 0 (+ i 1)) (all-sound? #t (and all-sound? (sound? (vector-ref kept (random 60)))))) ((= i rounds) (and all-sound? (let loop ((i 0)) (or (= i 60) (and (sound? (vector-ref kept i)) (loop (+ i 1)))))))
+    (vector-set! kept (random 60) (if (= (random 5) 0) #f (new)))
+    (if (= (modulo i 500) 0) (vector-fill! kept #f))))              ; whole blocks die
+(define results (map thread-join (map (lambda (id) (spawn (lambda () (work id)))) '(1 2 3 4))))
+(display (if (equal? results '(#t #t #t #t)) "ok" results)) (newline)

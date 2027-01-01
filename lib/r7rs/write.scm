@@ -97,7 +97,7 @@
            (if (not (%room? port 32)) (%reserve! port 32))
            (set-output-port-fill! port (%number-into! (output-port-buffer port) (output-port-fill port) x)))
           ((char? x) (if slashify? (%write-character x port) (%put-char x port)))
-          ((exact:number? x) (put (exact:number->string x)))
+          ((or (bignum? x) (ratio? x)) (put (exact:number->string x)))   ; pruned when no code makes one
           ((pair? x) (if (not (print-label x)) (print-pair x)))
           ((vector? x)
            (when (not (print-label x))
@@ -160,6 +160,9 @@
                            (put "...")
                            (print v))))
                    (%record-fields r)))
+        ;; a structure of (gambit): its type is a record whose third word is the name
+        ((and (record? type) (> (%vector-length type) 2) (record? (%record-ref type 0)) (symbol? (%record-ref type 2)))
+         (put (symbol-name (%record-ref type 2))))
         (else (put "record type")))
       (put ">")))
   (print x))
@@ -240,6 +243,54 @@
 (define (%write-symbol s port)
   (let ((name (symbol-name s)))
     (if (%plain-symbol? name) (%put-range name 0 (string-length name) port) (%write-quoted name #\| %barred port))))
+
+;; Would the reader take these bytes for a number? This is what %parse-parts in complex.scm accepts, for a text that does not begin with #. That could
+;; tell, too, but then each program that writes a symbol would contain all that makes numbers. tests/r7rs/number-symbols.scm compares them.
+(define (%number-syntax? s)
+  (let* ((end (string-length s)) (last (bitwise-or (byte-ref s (- end 1)) 32)))
+    (cond ((%real-syntax? s 0 end) #t)
+          ((and (> end 1) (eq? last 105)) ; which sign is it that begins the imaginary part? That of an exponent leaves something that is no number
+           (let loop ((i (- end 2)))
+             (cond ((< i 0) #f)
+                   ((and (%sign? (byte-ref s i))
+                         (or (eq? i 0) (%real-syntax? s 0 i))
+                         (or (eq? i (- end 2)) (%real-syntax? s i (- end 1))))
+                    #t)
+                   (else (loop (- i 1))))))
+          (else
+           (let ((at (string-index s #\@)))
+             (and at (%real-syntax? s 0 at) (%real-syntax? s (+ at 1) end)))))))
+(define (%sign? byte) (or (eq? byte 43) (eq? byte 45)))
+
+;; The same for a real number between start and end: %parse-number in lib/exact.scm. After an @, it can have prefixes.
+(define (%real-syntax? s start end)
+  (let loop ((i start) (radix 10) (radix? #f) (exactness #f))
+    (define (prefixed new) (if radix? #f (loop (+ i 2) new #t exactness)))
+    (if (and (>= (- end i) 2) (eq? (byte-ref s i) 35))
+        (let ((letter (bitwise-or (byte-ref s (+ i 1)) 32)))
+          (case letter
+            ((120) (prefixed 16)) ((100) (prefixed 10)) ((111) (prefixed 8)) ((98) (prefixed 2))
+            ((101 105) (if exactness #f (loop (+ i 2) radix radix? letter)))
+            (else #f)))
+        (%unsigned-syntax? s (if (and (< i end) (%sign? (byte-ref s i))) (+ i 1) i) i end radix (eq? exactness 101)))))
+(define (%unsigned-syntax? s start sign end radix exact?) ; the sign is before start, if there is one
+  (define (byte i) (if (< i end) (bitwise-or (byte-ref s i) 32) 0)) ; a letter in lower case; 46 and 47, . and /, stay what they are
+  (define (after-digits i) (if (and (< i end) (%digit (byte i) radix)) (after-digits (+ i 1)) i))
+  (define (exponent? i)
+    (let ((first (if (and (< i end) (%sign? (byte-ref s i))) (+ i 1) i))) (and (< first end) (eq? (after-digits first) end))))
+  (let ((i (after-digits start)))
+    (cond ((eq? i end) (< start end))
+          ((and (eq? (byte-ref s i) 47) (< start i)) ; a ratio, not of 0
+           (and (< (+ i 1) end) (eq? (after-digits (+ i 1)) end)
+                (let loop ((i (+ i 1))) (and (< i end) (or (not (eq? (byte-ref s i) 48)) (loop (+ i 1)))))))
+          ((and (< sign start) (eq? (- end start) 5) (memv (byte start) '(105 110)))
+           (and (not exact?) (eq? (byte (+ start 3)) 46) (eq? (byte-ref s (+ start 4)) 48)
+                (let ((a (byte (+ start 1))) (b (byte (+ start 2)))) (if (eq? (byte start) 105) (and (eq? a 110) (eq? b 102)) (and (eq? a 97) (eq? b 110))))))
+          ((not (eq? radix 10)) #f)
+          ((eq? (byte-ref s i) 46)
+           (let ((after (after-digits (+ i 1))))
+             (and (< 1 (- after start)) (or (eq? after end) (and (eq? (byte after) 101) (exponent? (+ after 1)))))))
+          (else (and (< start i) (eq? (byte i) 101) (exponent? (+ i 1)))))))
 
 ;; Would the reader take these bytes for a symbol, without bars around them?
 (define (%plain-symbol? name)

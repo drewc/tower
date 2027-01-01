@@ -87,8 +87,10 @@ _Static_assert(sizeof(double) == 8, "word.h: doubles must be IEEE binary64");
 #else
 /* Plain loads are enough to see an object that another thread has made: its
 ** address comes from the load, and processors respect that order. But the thread
-** sanitizer does not know, so we tell it, by an acquiring load before. */
-#define FIELD(w, tag, i)   (*seen(&UNTAG_PTR(w, tag)[i]))
+** sanitizer does not know, so there each access to a field is atomic, and loads acquire. Only what fills a new object (INIT, CONS in vm.h)
+** is not: so if an object gets to another thread by a store that does not release, or its content is read before, that is a
+** race that the sanitizer reports (tests/smp). */
+#define FIELD(w, tag, i)   (*(_Atomic word *)&UNTAG_PTR(w, tag)[i])
 static inline word *seen(word *place) { (void)__atomic_load_n(place, __ATOMIC_ACQUIRE); return place; }
 #endif
 

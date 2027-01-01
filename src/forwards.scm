@@ -148,12 +148,11 @@
                       (ending (list-ref e 4) #f #f)))))))
 
 ;; A copy with counts, of something that was copied before: then its variables may still have what replaced them.
-(define (fresh-copy e)
-  (let forget ((x e))
-    (if (record? x) (set-var-type! x #f)
-        (begin (if (and (pair? x) (eq? (car x) 'set-local!)) (set-var-type! (cadr x) #f))
-               (for-each-core forget x))))
-  (counted-copy e))
+(define (fresh-copy e) (forget-renaming! e) (counted-copy e))
+(define (forget-renaming! x)               ; a variable that has been copied has its copy where its type will be: see copy-core
+  (if (record? x) (set-var-type! x #f)
+      (begin (if (and (pair? x) (eq? (car x) 'set-local!)) (set-var-type! (cadr x) #f))
+             (for-each-core forget-renaming! x))))
 
 ;; Can a call in x return more than once? If something is called that we do not know, or that calls such. me?: a call of this is none.
 (define quiet-globals (make-table))      ; name -> #t, or #f if a call in there may return twice; for a program

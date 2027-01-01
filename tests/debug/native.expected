@@ -1,9 +1,9 @@
 > > > > > > > > > compiled 5 procedures
 > 6765
 > 200
-> (one "two" #(3 3.5e300) 1e300 a-new-symbol)
+> (one "two" #(3 3.5e300) 1.0e300 a-new-symbol)
 > > 200
-> (one "two" #(3 3.5e300) 1e300 a-new-symbol)
+> (one "two" #(3 3.5e300) 1.0e300 a-new-symbol)
 > #t
 > #t
 > "hello, world"
@@ -12,7 +12,7 @@
 (lambda (n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
 > > compiled 6 procedures
 > (0 1 4 9 16 25 36 49 64 81)
-> (one "two" #(3 3.5e300) 1e300 a-new-symbol)
+> (one "two" #(3 3.5e300) 1.0e300 a-new-symbol)
 > error: *: not both numbers: x x
   0 in lambda (typed:22)
   1 in %map1 (lib/macros.scm:N)

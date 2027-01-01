@@ -35,7 +35,7 @@
 (check (list (eqv? v v) (eqv? v (f64vector-copy v)) (equal? v (f64vector-copy v)) (equal? v (f64vector 1. 2. 3.)) (equal? v (vector 1. 2. 3. 4.))
              (equal? (list v 1) (list (f64vector 1. 2. 3. 4.) 1)) (equal? (f64vector 0.) (f64vector -0.)) (equal? (f64vector 1.5) 1.5))
        => '(#t #f #t #f #f #t #f #f))
-(check (let ((p (open-output-string))) (write (list v (f64vector)) p) (write-f64vector (f64vector 1e300) p) (get-output-string p)) => "(#f64(1.0 2.0 3.0 4.0) #f64())#f64(1e300)")
+(check (let ((p (open-output-string))) (write (list v (f64vector)) p) (write-f64vector (f64vector 1e300) p) (get-output-string p)) => "(#f64(1.0 2.0 3.0 4.0) #f64())#f64(1.0e300)")
 
 ; The rest of the library
 (check (l (f64vector-unfold (lambda (i s) (values (* 1. i s) (+ s 1))) 4 1)) => '(0. 2. 6. 12.))

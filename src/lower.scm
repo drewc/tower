@@ -37,13 +37,15 @@
 (define (assigned? v) (> (var-sets v) 0))
 
 (define all-fns '())
-(define label-counter 0)
+;; Name -> how many procedures of that name are in this global procedure. So that another one leaves the names of the others as they are: C that
+;; has not changed is not compiled again (docs/COMPILE-TIME.md).
+(define label-counts (make-table))
 
 (define (make-local-fn x var home prefix)
   (match x
     (('lambda name params rest? body source)
-     (set! label-counter (+ label-counter 1))
-     (let ((f (make-fn (symbol-append prefix '/ (or name 'lambda) '- (string->symbol (number->string label-counter)))
+     (table-set! label-counts name (+ 1 (table-ref label-counts name 0)))
+     (let ((f (make-fn (symbol-append prefix '/ (or name 'lambda) '- (string->symbol (number->string (table-ref label-counts name 0))))
                        name params rest? body source var #f home '() 'goto '() '() #f '() #f)))
        (set! all-fns (cons f all-fns))
        (if rest? (add-clauses! f (clauses-once params body)))
@@ -442,12 +444,15 @@
 (define (node4 a b c d origin) (cons a (cons b (cons c (cons d origin)))))
 (define (node5 a b c d e origin) (cons a (cons b (cons c (cons d (cons e origin))))))
 
+;; The origin of what comes from inlinee, called at this line in code whose origin is outer
+(define (origin-inside inlinee line outer)
+  (or (find (lambda (o) (and (eq? (spot-inlinee (car o)) inlinee) (eq? (cdr o) outer) (equal? (spot-line (car o)) line))) origins)
+      (let ((new (cons (make-spot inlinee line #f) outer))) (set! origins (cons new origins)) new)))
+
 ;; As (lower e k), when e was the body of a procedure; k is outside.
 (define (lower-inside inlinee line e k)
   (define outer origin)
-  (define here
-    (or (find (lambda (o) (and (eq? (spot-inlinee (car o)) inlinee) (eq? (cdr o) outer) (equal? (spot-line (car o)) line))) origins)
-        (let ((new (cons (make-spot inlinee line #f) outer))) (set! origins (cons new origins)) new)))
+  (define here (origin-inside inlinee line outer))
   (define (outside f)
     (lambda l
       (set! origin outer)
@@ -729,7 +734,7 @@
   (set! warnings? #t)
   (if where (write-string (string-append where ": ") stderr))
   (write-string "warning: " stderr) (write-string message stderr)
-  (write-string " " stderr) (write what stderr) (newline stderr))
+  (write-string " " stderr) ((if (symbol? what) display write) what stderr) (newline stderr)) ; a name as it is, without bars
 
 ;; ---- A whole procedure --------------------------------------------------------------------------
 
@@ -743,7 +748,7 @@
   (define before (length kept))
   (set! exits '())
   (set! all-fns '())
-  (set! label-counter 0)
+  (table-clear! label-counts)
   (match x
     (('lambda name params rest? body source)
      (let ((top (make-fn label name params rest? body source #f #f #f '() 'closure '() '() #f '() #f)))
@@ -755,6 +760,27 @@
        (if (> (length kept) before)
            (begin (for-each (lambda (k) (set-var-value! k #f)) exits) (lower-with-exits label x))
            (generate-all top params))))))
+;; --files: the procedures that belong to a unit, and to which. A procedure is of the unit that its source is noted for, else of that of what it
+;; is in. The front end that has units says which sources are (r7rs-compile.scm).
+(define source-unit (lambda (source) #f))
+(define procedure-units (make-table))           ; the name of a procedure -> its unit
+;; And from which file each comes, for the names of --cold's lists (wasm-cold.scm): the last part of the path, so that a list holds where the
+;; files are elsewhere.
+(define procedure-files (make-table))           ; the name of a procedure -> its file
+(define (position-file position)                ; of "file:line"
+  (let* ((end (let find ((i (- (string-length position) 1))) (cond ((< i 0) (string-length position)) ((char=? (string-ref position i) #\:) i) (else (find (- i 1))))))
+         (start (let find ((i (- end 1))) (cond ((< i 0) 0) ((char=? (string-ref position i) #\/) (+ i 1)) (else (find (- i 1)))))))
+    (list->string (map (lambda (c) (if (char=? c #\space) #\_ c)) (string->list (substring position start end))))))
+(define (note-units! top)
+  (define (file f)
+    (and f (let ((source (fn-source f)))
+             (or (and (pair? source) (string? (car source)) (position-file (car source))) (file (or (fn-whole f) (fn-parent f)))))))
+  (define (unit f) (and f (or (source-unit (fn-source f)) (unit (or (fn-whole f) (fn-parent f))))))
+  (for-each (lambda (f)
+              (let ((u (unit f)) (from (file f)) (name (symbol->string (fn-label f))))
+                (if u (table-set! procedure-units name u))
+                (if from (table-set! procedure-files name from))))
+            (cons top all-fns)))
 (define (generate-all top params)
   (define (find!) (for-each (lambda (v) (set-var-info! v top)) params) (find-frees! (fn-body top) top))
   (find!)
@@ -763,6 +789,7 @@
       (for-each (lambda (f) (set-fn-mode! f 'closure) (table-set! only-called (fn-label f) #t)) l)
       (for-each (lambda (f) (set-fn-frees! f '()) (set-fn-callees! f '())) (cons top all-fns))
       (find!)))
+  (note-units! top)
   (set! pending-fns (list top))
   (let loop ((procs '()))
     (if (null? pending-fns)
@@ -783,13 +810,14 @@
   (define (rest? p) (if (pair? p) (rest? (cdr p)) (not (null? p))))
   (let ((d (and (split-body? body) (case-description body))))
     (and d
-         (let loop ((x body) (params (vector-ref d 1)))
+         (let loop ((x body) (params (clause-lists d)))
            (match x
              (('if _ ('call ('global g) . _) otherwise)
               (let ((l (and (global-procedure? (global-info g)) (loop otherwise (cdr params)))))
                 (and l (cons (list (required (car params)) (rest? (car params)) g) l))))
              (_ (if (null? params) '() #f)))))))
 
+(define inlining-percents (make-table))  ; label -> what `inlining-of' says, if it is not 100: for inline.scm
 (define (generate f)
   (let ((clauses (and (fn-rest f)
                       (if (pair? (fn-clauses f)) (map (lambda (g) (list (- (length (fn-params g)) (if (fn-rest g) 1 0)) (fn-rest g) (fn-label g))) (fn-clauses f))
@@ -800,6 +828,7 @@
       (set-fn-body! f (dispatch f)))
     (table-set! clause-entries (fn-label f) clauses)
     (if clauses (for-each (lambda (c) (if (cadr c) (table-set! clauses-with-rest (caddr c) #t))) clauses)))
+  (let ((percent (inlining-of (fn-body f)))) (if (not (= percent 100)) (table-set! inlining-percents (fn-label f) percent)))
   (set! current-fn f)
   (set! origin '()) (set! origins '())
   (set! current-self (new-var 'self))

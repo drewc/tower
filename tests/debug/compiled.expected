@@ -24,21 +24,18 @@
 SEGMENT(f_fact) {
     word n_1 = a1;
     int c1; COMPARE(c1, n_1, ==, FIX(0), TRAP(OBJECT_IN(k_fact_1), SHARED_SYM(eq), n_1, FIX(0)));
-    if (c1) {
-        RETURN(FIX(1));
-    } else {
-        POLL(f_fact, 1);
-        word t_1; SUB(t_1, n_1, FIX(1), TRAP(OBJECT_IN(k_fact_1), BLAME(SHARED_SYM(_), SHARED_SYM(overflow), n_1, FIX(1)), n_1, FIX(1)));
-        FRAME(1, f_fact_r1); SAVED(1) = n_1;
-        JUMP1(f_fact, UNUSED, t_1);
-    }
+    if (c1) { RETURN(FIX(1)); }
+    POLL(f_fact, 1);
+    word t_1; SUB(t_1, n_1, FIX(1), TRAP(OBJECT_IN(k_fact_1), BLAME(SHARED_SYM(_), SHARED_SYM(overflow), n_1, FIX(1)), n_1, FIX(1)));
+    FRAME(1, f_fact_r1); SAVED(1) = n_1;
+    JUMP1(f_fact, UNUSED, t_1);
 }
 
 SEGMENT(f_fact_r1) {
     word v_1 = a1;
-    UNTESTED_RETURN(2);
     word n_1 = (SAVED(1));
     POP_FRAME(1);
+    UNTESTED_RETURN(2);
     word t_2; MUL(t_2, n_1, v_1, TRAP(OBJECT_IN(k_fact_1), BLAME(SHARED_SYM(star), SHARED_SYM(overflow), n_1, v_1), n_1, v_1));
     RETURN(t_2);
 }
@@ -61,7 +58,8 @@ SEGMENT(f_fact_r1) {
               (let v (%car l)
               (let t (%open-pair v)
               (let t (%cdr l)
-              (loop filter (l t t) (t t t)
+              (loop filter (l t t) (t t
+                                                                    t)
                 (if (pair? l)
                     (let t (%car l)
                     (call v keep? (t)
@@ -74,10 +72,13 @@ SEGMENT(f_fact_r1) {
                             (let t (%cdr l)
                             (goto filter t t t)))))
                             (let t (%open-pair v)
-                            (call v (known %detached) (t t
-                                                                    t)
+                            (let t (%global %type:%pieces)
+                            (let t (%record t
+                                                  t
+                                                  t
+                                                  t)
                             (let t (%cdr l)
-                            (goto filter t v t))))))
+                            (goto filter t t t)))))))
                         (let t (%cdr l)
                         (goto filter t t t)))))
                     (if (null? l)

@@ -1,0 +1,11 @@
+caught: wrong number of arguments: #<procedure two tests/wasm/debug-file.scm:8> takes 2 arguments (a b), got 1 (#<procedure two tests/wasm/debug-file.scm:8> 1)
+caught: car: not a pair: (5)
+caught: vector-ref: index out of range: (#(1) 9)
+caught: unbound variable: (environment1:nowhere)
+caught: my own message (a 2)
+#<procedure two tests/wasm/debug-file.scm:8> #<procedure car>
+error: car: not a pair: 7
+  0 in inner (tests/wasm/debug-file.scm:6)
+  1 in outer (tests/wasm/debug-file.scm:7)
+  2 in %main
+status 70

@@ -3,7 +3,6 @@
 # may be different. Here a and b use base, main uses a, b and warns; the messages must come in the order of the program.
 here=$(cd "$(dirname "$0")" && pwd); tower=$(cd "$here/../.." && pwd)/bin/tower
 export TOWER_LANGUAGE=core OPT="${OPT--O0}"; unset TOWER_CACHE
-[ "$TOWER_GC" = generational ] && modules=.tower/generational || modules=.tower      # where compiled modules are
 tmp=$(mktemp -d) || exit 1; trap 'rm -rf "$tmp"' EXIT; trap 'exit 1' HUP INT TERM
 cd "$tmp" || exit 1
 failed=0; fail() { echo "ahead.sh, $*: FAILED"; failed=1; }
@@ -19,6 +18,7 @@ warns.scm:1: warning: unbound variable: nosuch-w'
 "$tower" run main.scm >out 2>&1;      says "the first time" "$warnings
 9"
 "$tower" run main.scm >out 2>&1;      says "again" 9
+modules=$(dirname "$(find .tower -name a.o)")
 before=$(ls -i $modules/a.o $modules/b.o $modules/base.o); echo '(define (more) 1)' >>warns.scm
 "$tower" run main.scm >out 2>&1;      says "one is changed" 'warns.scm:1: warning: unbound variable: nosuch-w
 9'

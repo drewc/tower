@@ -15,7 +15,7 @@ once count as one.
 How it works: bin/tower --whole compiles, but with this program as CC. It includes tools/count-checks.h after vm.h
 in the generated C, also in that of the library, which has the same macros with counters.
 """
-import collections, os, re, subprocess, sys, tempfile
+import collections, hashlib, os, re, shlex, subprocess, sys, tempfile
 os.environ['TOWER_LANGUAGE'] = 'core'      # of files without imports
 
 HERE = os.path.realpath(__file__)
@@ -31,26 +31,33 @@ def with_counts(text):
     text = re.sub(r"\(word\)(\w+(?:\([^()]*\))?) < FIX\(STRING_LENGTH\((\w+)\)\)", r"INDEX_BELOW(\2, \1, FIX(STRING_LENGTH(\2)))", text)
     text = re.sub(r"GLOBAL\((\w+)\) == UNBOUND", r"UNBOUND_GLOBAL(\1)", text)
     # The macro that says where we are; labels as in the comment before each procedure, as (srfi 1)fold.
-    text = re.sub(r"(\n/\* \((\|[^|\n]*\||(?:\([^()\n]*\))?[^\s()]+))", lambda m: '\n#undef CHECK_WHERE\n#define CHECK_WHERE "%s"' % m[2].replace("\\", "\\\\").replace('"', '\\"') + m[1], text)
+    text = re.sub(r"(\n/\* \((\|[^|\n]*\||(?:\([^()\n]*\))?[^\s()]+))", lambda m: '\n#undef CHECK_WHERE\n#define CHECK_WHERE "%s"' % m[2].strip('|').replace("\\", "\\\\").replace('"', '\\"') + m[1], text)
     # Behind the comment with its name and parameters, a procedure starts.
     return re.sub(r"(\n/\* \((?:[^*]|\*(?!/))*\*/\n(?:CHECKED\w*\([^\n]*\n|\n)*(?:SEGMENT|inline word d_)[^\n{;]*\{\n)", r"\1    NEW_ACTIVATION;\n", text)
 
 
 def cc(arguments):
+    compiler = shlex.split(os.environ.get("COUNT_CC", "gcc"))        # what CC was before we took its place
+    if arguments == ["-v"]:                     # bin/tower asks which compiler we are: gcc, and all that is in these two files
+        for name in ("count-checks", "count-checks.h"):
+            print(hashlib.sha256(open(os.path.join(TOOLS, name), "rb").read()).hexdigest(), flush=True)
+        return subprocess.run([*compiler, "-v"]).returncode
+    if "-" in arguments or "-S" in arguments or "-E" in arguments:   # a question for the compiler: no file
+        return subprocess.run([*compiler, *arguments]).returncode
     if "-c" not in arguments:                   # link; the runtime ends all programs with _exit
         with tempfile.NamedTemporaryFile("w", suffix=".c") as f:
             f.write("void check_show(void) __attribute__((weak)); void __real__exit(int);\n"
                     "__attribute__((destructor)) static void show(void) { if (check_show) check_show(); }\n"
                     "void __wrap__exit(int status) { show(); __real__exit(status); }\n")
             f.flush()
-            return subprocess.run(["gcc", *arguments, "-Wl,--wrap=_exit", f.name]).returncode
-    source = next(a for a in arguments if a.endswith(".c"))
+            return subprocess.run([*compiler, *arguments, "-Wl,--wrap=_exit", f.name]).returncode
+    source = arguments[-1]                      # .../k/text, or a C file
     with open(source) as f:
         text = f.read()
     if "/runtime/c/" in source:
-        return subprocess.run(["gcc", *arguments]).returncode
+        return subprocess.run([*compiler, *arguments]).returncode
     rest = [a for a in arguments if a != source]
-    return subprocess.run(["gcc", *rest, "-I" + TOOLS, "-x", "c", "-"], input=with_counts(text), text=True).returncode
+    return subprocess.run([*compiler, *rest, "-I" + TOOLS, "-x", "c", "-"], input=with_counts(text), text=True).returncode
 
 
 def table(files):
@@ -74,7 +81,7 @@ def main(arguments):
     if not arguments or arguments[0] in ("-h", "--help") or arguments[0] == "-o" and len(arguments) != 3:
         print(__doc__)
         return 0 if arguments[:1] in (["-h"], ["--help"]) else 2
-    environment = dict(os.environ, CC=f"{sys.executable} {HERE} --cc", OPT=os.environ.get("OPT", "-O1"))
+    environment = dict(os.environ, COUNT_CC=os.environ.get("CC", "gcc"), CC=f"{sys.executable} {HERE} --cc", OPT=os.environ.get("OPT", "-O1"))
 
     def compile(program, output):
         return subprocess.run([os.path.join(os.path.dirname(TOOLS), "bin", "tower"), "--whole", program, "-o", output], env=environment).returncode

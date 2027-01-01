@@ -1,0 +1,11 @@
+; All records are the library's: ports, promises, parameters, conditions, tables.
+(import (scheme base) (scheme write) (scheme lazy) (srfi 69))
+(define p (delay (begin (display "once ") 'value)))
+(write (list (force p) (force p))) (newline)
+(define q (make-parameter 10 (lambda (x) (if (integer? x) x (error "no integer:" x)))))
+(write (list (q) (parameterize ((q 3)) (q)) (guard (e (#t (error-object-message e) (error-object-irritants e))) (parameterize ((q 'a)) (q))))) (newline)
+(define t (make-hash-table)) (hash-table-set! t "a" 1) (hash-table-set! t 'b 2)
+(write (list (hash-table-ref/default t "a" 0) (hash-table-ref/default t 'b 0) (hash-table-ref/default t 'c 0) (hash-table-size t))) (newline)
+(write (guard (e (#t (list (error-object? e) (error-object-message e)))) (vector-ref (vector 1 2) (string-length (symbol->string 'abc))))) (newline)
+(define s (open-input-string "(1 . 2) x")) (write (list (input-port? s) (port? 'a) (read-char s) (input-port-open? s))) (newline)
+(call-with-port s read-char) (write (input-port-open? s)) (newline)

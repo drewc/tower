@@ -8,15 +8,16 @@
 ;; numbers that are never needed except as doubles. If places.scm says that a parameter, a result, a captured or a global variable
 ;; always holds a flonum, that is proved again: by looking at all that is stored there.
 
-(define (check-program program)
+(define (check-program program . port)   ; where to write what is wrong, else stderr
+  (define report (if (pair? port) (car port) stderr))
   (define (low? p) (eq? (car p) 'low))
   (check-operations)
   (let ((procs (make-table)) (count 0))
     (define (wrong what . where)
       (set! count (+ count 1))
-      (write-string "IR error: " stderr) (write-string what stderr)
-      (for-each (lambda (x) (write-string " " stderr) (write-limited (ir->datum x) stderr 4 12)) where)
-      (newline stderr))
+      (write-string "IR error: " report) (write-string what report)
+      (for-each (lambda (x) (write-string " " report) (write-limited (ir->datum x) report 4 12)) where)
+      (newline report))
     (for-each (lambda (p)
                 (if (table-ref procs (cadr p) #f) (wrong "two procedures named" (cadr p)))
                 (table-set! procs (cadr p) p))
@@ -48,10 +49,10 @@
        (define (with-claim x s scope) (if (and x (claimed-value? s)) (cons (list 'flonum x) scope) scope))
        (define (returned! s scope)       ; s: an atom, or the procedure whose result this is
          (let ((k (notes-of name)))
-           (if (and k (claimed? (notes-result k)) (not (if (and (pair? s) (eq? (car s) 'known)) (or (memq (cadr s) never-return) (claimed-value? s) (never-returns? s))
+           (if (and k (claimed? (notes-result k)) (not (if (and (pair? s) (eq? (car s) 'known)) (or (never-returns? (cadr s)) (claimed-value? s) (seen-not-to-return? s))
                                                            (flonum-value? s scope))))
                (complain "said to return flonums, but returns" s))))
-       (define (never-returns? f) (let ((k (notes-of (cadr f)))) (and k (eq? (slot-fact (notes-result k)) 'none))))
+       (define (seen-not-to-return? f) (let ((k (notes-of (cadr f)))) (and k (eq? (slot-fact (notes-result k)) 'none))))
        (define (called-by-anybody label)
          (let ((k (notes-of label))) (if (and k (any claimed? (notes-params k))) (complain "a value, but its parameters are said to be flonums:" label))))
 
@@ -127,7 +128,7 @@
          (number a scope)
          (if (not (flonum-value? a scope)) (complain "a raw double, but maybe no flonum:" a where)))
        (define (computes-doubles? s scope)
-         (or (memq (car s) '(%fl+ %fl- %fl* %fl/ %fl= %fl< %fl> %fl<= %fl>= %promised-flonum))
+         (or (memq (car s) '(%fl+ %fl- %fl* %fl/ %fl= %fl< %fl> %fl<= %fl>= %promised-flonum %any-order))
              (and (memq (car s) '(+ - * %negate / = < > <= >=)) (any (lambda (a) (flonum-value? a scope)) (cdr s)))))
 
        (define (condition c scope)
@@ -142,7 +143,12 @@
                   (cond ((and (not p) (eq? (cadr f) '%trap)) (count= args 3 (cons f args)))      ; in a module
                         ((not p)
                          (cond ((runtime-procedure? (cadr f)) (count= args (cadr (assq (cadr f) runtime-procedures)) (cons f args)))
-                               ((not (global-linked? (global-info (cadr f)))) (complain "no such procedure:" f))))
+                               ((not (global-linked? (global-info (cadr f)))) (complain "no such procedure:" f))
+                               (else     ; one of the library
+                                (let ((e (global-value (global-info (cadr f)))))
+                                  (when (lambda-form? e)
+                                    (if (split? e) (complain "it has clauses, so only its value can be called:" f))
+                                    (count= args (length (caddr e)) (cons f args)))))))
                         (else
                          (count= args (length (caddr p)) (cons f args))
                          (if (notes-of (cadr f)) (all-stored! (notes-params (notes-of (cadr f))) args scope f))
@@ -224,10 +230,10 @@
                     (error "prims.scm: this operation has an effect, and says that it has none:" (car p)))))
             primitive-list))
 
-;; Has `place-tests' (backend-c.scm) put the tests for space and interrupts where they must be? On each way through
+;; Has `place-tests' (segments.scm) put the tests for space and interrupts where they must be? On each way through
 ;; the body of a procedure: before the test, nothing is allocated or changed, as it may start again there; and before
 ;; it calls anything, except for the runtime, it has made one. Loops make one in each turn. So whatever runs forever
-;; makes tests. That holds for the IR. In C there are fewer: backend-c.scm leaves out the first one of a loop and makes up to four rounds
+;; makes tests. That holds for the IR. In C there are fewer: cut.scm leaves out the first one of a loop, backend-c.scm makes up to four rounds
 ;; of a tiny one for each (rounds-per-test), and counted.scm up to FAST_ROUNDS. That there is still no way around without a test, and that rounds
 ;; that take space are not repeated, is what tests/compiler/polls.py looks for in the C.
 (define (check-tests label body)
@@ -249,7 +255,7 @@
                 (walk (cadddr t) (cadr ways) (cddr ways) joins)))
       ((goto) (let ((ways (assq (cadr t) joins)))
                 (if ways (set-cdr! ways (cons (and (cadr ways) tested?) (or (cddr ways) changed?))))))
-      ((loop) (if (and (not tested?) (> (segment-cost t) 0)) (wrong "space taken before it in" t))
+      ((loop) (if (and (not tested?) (> (segment-heap t) 0)) (wrong "space taken before it in" t))
               (walk (list-ref t 4) tested? #t joins))       ; the next turn comes after this one
       ((return) (if (and (not tested?) (> (segment-cost t) 0)) (wrong "space taken before it in" t)))
       ((tail) (if (not (or tested? (and (tests-or-returns? (cadr t)) (not (eq? label '%trap)) (= (segment-cost t) 0)))) (wrong "missing in" t)))

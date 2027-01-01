@@ -19,8 +19,11 @@
   (let ((entry (r7:assoc (if (text? name) name (%wrong 'get-environment-variable "not a string" name)) (r7:get-environment-variables))))
     (if entry (cdr entry) #f)))
 
+;; Linux keeps the last 8 bits. So that no other number looks like success, 256 becomes 1.
 (define (%exit-status l)
-  (cond ((or (null? l) (eq? (car l) #t)) 0) ((fixnum? (car l)) (car l)) (else 1)))
+  (cond ((or (null? l) (eq? (car l) #t) (eq? (car l) 0)) 0)
+        ((and (fixnum? (car l)) (not (eq? (bitwise-and (car l) 255) 0))) (car l))
+        (else 1)))
 (define (r7:exit . status)
   (%rewind! (%winds) '())               ; run what dynamic-wind promised
   (exit (%exit-status status)))

@@ -1,0 +1,16 @@
+;; std/serde finds a class by its name, computed, without eval: the variables module#name::t of a top level, as they are when asked for, and no
+;; others (with-class-variables, src/r7rs-compile.scm).
+(define |pkg/m#point::t| (list 'class 'point))
+(define |pkg/m#other| 5)
+(define (make-local) (define |inner::t| (list 'class 'inner)) |inner::t|)
+(define (look s)
+  (let ((v (string->symbol s)))
+    (if (##global-var? v) (##global-var-ref v) 'none)))
+(define (show s) (write (look s)) (newline))
+(show (string-append "pkg/m#" "point::t"))
+(set! |pkg/m#point::t| (list 'class 'point2))
+(show (string-append "pkg/m#" "point::t"))
+(show (string-append "pkg/m#" "nothing::t"))
+(show (string-append "pkg/m#" "other"))
+(show "inner::t")
+(write (car (make-local))) (newline)

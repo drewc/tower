@@ -1,0 +1,35 @@
+3 "a@bc" 
+#("number" "string" "function") "function" 
+#t 4 
+(1 2) #(a) 
+#t 
+#t #t #t 
+42 
+8 
+#(6 2 4) 
+#(9 16) 
+"2,4" 
+"boom 7" 
+#t 
+#t 
+("five" 1 #t #t #f "five" #t #t 7) 
+("five" #t #f #t) 
+"map,function" "function,map" 2 
+"[object Number] 97" "[object Number] 128512" 97 
+"[object Float64Array] 1,2.5" "[object Float32Array] 1,2.5" "[object Int8Array] -1,2" "[object Uint16Array] 65535" "[object Uint32Array] 4294967295" 
+#f64(1. 2.5) #s16(-2 3) #s32(-1 2) #f32(.5) #u64(1 2) #s64(-1) 
+#f64(1. 2.) #s8(-128 127) #t 
+97 #f64(1.5) #(98 #f64()) 
+"TypeError: Cannot read properties of undefined (reading 'deeper')" "5" "ReferenceError: nope is not defined" 
+3 "libreg" (1 4 9) 
+"{\"name\":\"x\",\"tags\":[\"a\",\"b\"]}" #t 
+"Hello, Gerbil!" "0,1,2undefined" 
+"Hello, eval!9" 42 
+2 #!void 0 
+"cd" #!void "97" 
+2 #t 3 
+5 5 5 
+2 #(97 128512) #t #f 
+5 #t 
+42 
+4 

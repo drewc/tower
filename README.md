@@ -10,16 +10,23 @@
 How they differ, and what works in which: [LANGUAGES](docs/LANGUAGES.md).
 
     $ make -j8                    # 2300 lines of C interpret the compiler, which compiles itself
-    $ make quick                  # after a change in src/, lib/ or runtime/: seconds, but not from the seed
+    $ make quick                  # after a change in src/, lib/ or runtime/: some ten seconds, but nothing is proved
     $ bin/tower                   # read, evaluate, print: Tower Scheme; or --r7rs, --core, here and below
     $ bin/tower run prog.scm      # compile and run, at once
     $ bin/tower prog.scm -o prog  # a native program, compiling only what has changed
     $ bin/tower --whole prog.scm -o prog     # all at once, a slow build: for calls between modules in inner loops
+    $ bin/tower --wasm prog.scm              # prog.wasm, for node and browsers: docs/BACKENDS.md
     $ make check                  # the tests for every day, about a minute
     $ make check-long             # all others: for each night, and really big changes
 
 A program compiled without `--whole` is as fast: those in `bench/` execute the same number of instructions, within 0.1%, also with exact
 numbers and as R7RS programs. Calls between modules cost more ([when to use `--whole`](docs/MODULES.md#what-it-costs)).
+
+`make install PREFIX=directory` copies the compiler there: `bin/tower`, `bin/tower-r7rs`, the compiler for Scheme by itself, and all else in
+`lib/tower`, with the loader for WebAssembly in `lib/tower/runtime/wasm/tower.js`. The directory can be moved or copied as a whole. It takes a C
+compiler and make, also from a copy of these sources inside of another project. The C libraries that executables are linked with are compiled
+there when first needed: in a directory that cannot be written, `TOWER_CACHE` says where. What needs this Makefile is not installed:
+recording and replaying, and the generational collector for programs that load code.
 
 New here? Take the [tour](docs/TUTORIAL.md), twenty minutes.
 
@@ -27,9 +34,9 @@ The build takes some 400 seconds of processor time, nearly all of them in gcc. I
 compilers at once as there are cores, whatever `-j` says; `JOBS=4 make` limits it. The tests take
 much longer, about an hour of processor time.
 
-While you work on the compiler, use `make quick`: some 30 seconds of processor time after a small change, as the last compiler makes the new
-one and gcc compiles only what differs. It replaces the compiler only by one that reproduces itself. Before you commit, use `make`: it starts
-from the seed, and is needed too when `make quick` fails though the sources are right.
+While you work on the compiler, use `make quick`: some 30 seconds of processor time after a small change, as the last good compiler makes the new
+one and gcc compiles only what differs ([how](docs/COMPILE-TIME.md#the-development-loop)). Before you commit, use `make`: the seed must write the same C, and the compiler must reproduce itself.
+If `make quick` fails though the sources are right, say `make fresh`: then all starts from the seed.
 
 `make check` is for every day: some of each of the suites, about a minute. `make check-long` runs all the rest: random programs, sanitizers, the heap checked at
 each collection, the larger programs. It is for each night, before benchmarks, and for really big changes; if it finds something, `git bisect`
@@ -110,7 +117,7 @@ In Tower Scheme: `bin/tower run primes.scm`. All of it is standard but the threa
 | | |
 |---|---|
 | `seed/`      | the interpreter in C that starts everything |
-| `src/`       | the compiler: `expand`, `optimize`, `lower`, `improve`, `low`, `live`, `backend-c`, `direct`, `leaves`; partial evaluation (`specialize`); modules; the REPL; graphs (`cfg`) |
+| `src/`       | the compiler: `expand`, `optimize`, `lower`, `improve`, `low`, `live`, `blocks`, `segments`, `backend-c`, `direct`, `leaves`, `backend-wasm`; partial evaluation (`specialize`); modules; the REPL; graphs (`cfg`) |
 | `lib/`       | the library, in the core language; `lib/srfi/`: libraries in R7RS |
 | `runtime/c/` | memory, continuations, threads, system calls |
 | `tests/`     | tests and fuzzers for each part |
@@ -127,6 +134,8 @@ For programs in Scheme:
 
 - [R7RS](docs/R7RS.md): how standard Scheme is built on the core, what deviates; the extensions, `(tower threads)` and others
 - [HINTS](docs/HINTS.md): declarations and promises, `(tower declare)`
+- [VECTORS](docs/VECTORS.md): `(tower vectors)`, expressions about whole vectors of flonums
+- [VERSUS-C](docs/VERSUS-C.md): twelve small programs in Tower and in C, their times, and what the compiler does for them
 - [COMPLEX](docs/COMPLEX.md): fast complex numbers
 - [PROJECTS](docs/PROJECTS.md): `tower new`, `build`, `test`; libraries of a project, and projects that use others
 
@@ -134,7 +143,7 @@ For all languages:
 
 - [REPL](docs/REPL.md): its commands, from a macro to the machine code; [DEBUGGING](docs/DEBUGGING.md): looking at running programs
 - [HOST](docs/HOST.md): calling C, and being called by it
-- [GERBIL](docs/GERBIL.md): Gerbil, a language on top of Gambit, builds itself on Tower
+- [GERBIL](docs/GERBIL.md): Gerbil, a language on top of Gambit, builds itself on Tower; its HTTP server on several cores, against Gambit's
 - [THREADS](docs/THREADS.md): who runs when, what is promised; time limits, priorities, SRFI 18 and 21, and Gambit
 - [REPLAY](docs/REPLAY.md): repeating a run; checking concurrent programs under all schedules
 
@@ -142,6 +151,7 @@ For programs in the core language:
 
 - [LANGUAGE](docs/LANGUAGE.md): syntax, core forms, primitives, errors; [LIBRARY](docs/LIBRARY.md): its procedures
 - [MODULES](docs/MODULES.md): programs in several files, compiled together or separately
+- [EXTENSIONS](docs/EXTENSIONS.md): machine code that a running program loads
 - [NUMBERS](docs/NUMBERS.md): integers of any size and ratios, which are an option there
 - [REGEXP](docs/REGEXP.md): regular expressions, in linear time, compiled if they are constants
 - [SPECIALIZE](docs/SPECIALIZE.md): compilers from interpreters: partial evaluation, `define-language`, `#lang`
@@ -151,19 +161,23 @@ How Tower works:
 
 - [VALUES](docs/VALUES.md): how data is represented; [RUNTIME](docs/RUNTIME.md): stack, continuations, collector, threads
 - [GENERATIONS](docs/GENERATIONS.md): the two garbage collectors, and which one is good for what
-- [PIPELINE](docs/PIPELINE.md): from source to machine code, with an example, and why in this order; [LOWER-IR](docs/LOWER-IR.md): the design of a second IR
-- [IR](docs/IR.md): what the compiler gives to a back end; [BACKENDS](docs/BACKENDS.md): adding a target; [DIRECT](docs/DIRECT.md): fast calls
+- [COMPILER-LIBRARY](docs/COMPILER-LIBRARY.md): the compiler for programs: linters, passes of your own, compilers for other languages
+- [PIPELINE](docs/PIPELINE.md): from source to machine code, with an example, and why in this order; [LOWER-IR](docs/LOWER-IR.md): frames, sharing, and the design of a second IR
+- [IR](docs/IR.md): what the compiler gives to a back end; [BACKENDS](docs/BACKENDS.md): adding a target; [UNIVERSAL-BACKEND](docs/UNIVERSAL-BACKEND.md): a design, one back end for all; [DIRECT](docs/DIRECT.md): fast calls
 - [HOST-JS](docs/HOST-JS.md): calling JavaScript, from programs for WebAssembly
 - [FLONUM-LOOPS](docs/FLONUM-LOOPS.md): how programs compute with flonums, and what it costs; [EXPANDER](docs/EXPANDER.md): hygiene
 - [PERFORMANCE](docs/PERFORMANCE.md): what was tried to make programs faster, and what it brought
-- [REPORT-2026-12-27](docs/REPORT-2026-12-27.md): the latest measurements against Chez, Gambit, Bigloo and C, and what changed
+- [REPORT-2026-12-30](docs/REPORT-2026-12-30.md): Gerbil's HTTP server on Tower and on Gambit; [REPORT-2026-12-29](docs/REPORT-2026-12-29.md): the latest measurements against Chez, Gambit and Bigloo, and what changed; [REPORT-2026-12-27](docs/REPORT-2026-12-27.md) also has C
 - [ARRAYS](docs/ARRAYS.md): a proposal for numerical code, with first measurements against numpy
 - [CREDITS](docs/CREDITS.md): whose ideas and code are in it
 - [ROADMAP](docs/ROADMAP.md), [WORKLOG](docs/WORKLOG.md): what is next, what happened
 
 ## Requirements
 
-Linux on x86-64, GCC 15 or later (for `musttail` and `preserve_none`), make, and awk (any). gcc is also needed to
+Linux on x86-64, a C compiler with C2x: GCC 11 or later (`musttail` and `preserve_none` from 15), or clang 13 or later (`make CC=clang`); make, and awk (any).
+Programs that call often run slower with clang, and before 20 executables are also about three times as large. Where the compiler has no `musttail` (GCC 14 and
+older), the segments jump through a trampoline loop instead of a tail call: it builds, and it is correct, but call-heavy programs run 2 to 4 times slower
+(loops little); GCC 15 or clang 18 or later is recommended. `TOWER_NO_MUSTTAIL=1` builds that way anywhere, to test it. The C compiler (`CC`, else gcc) is also needed to
 *use* the system: `tower run`, `,compile` and host code call it. `,asm` also needs `objdump`.
 
 Executables need nothing of Tower where they run, and no gcc unless they compile code themselves: only glibc. How new it must be depends on

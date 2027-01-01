@@ -1,4 +1,4 @@
-;; Tests for space and interrupts that are made only on the ways that need them (place-tests in src/backend-c.scm):
+;; Tests for space and interrupts that are made only on the ways that need them (place-tests in src/segments.scm):
 ;; does whatever runs forever still make some, and does a procedure start again as if nothing had happened?
 (define (check what x expected)
   (if (not (equal? x expected)) (begin (print "WRONG: " what ": " x " instead of " expected "\n") (exit 1))))
@@ -56,7 +56,7 @@
 ;; recursion that allocates nothing; half of the calls just return, without a test
 (define (both n) (if (= n 0) 0 (+ (both (- n 1)) (both (- n 1)))))
 (ends-when-interrupted "recursion" (lambda () (both 1000)))
-;; Segments that are returned to make no test if they take no more on the heap than their credit (backend-c.scm). Here the
+;; Segments that are returned to make no test if they take no more on the heap than their credit (cut.scm). Here the
 ;; first one behind the recursion pushes a larger frame than it pops, and the second takes all of that on the heap: if it
 ;; counted on that, the space would shrink with each return, and nobody would test.
 (define seven (vector 1 2 3 4 5 6 7))

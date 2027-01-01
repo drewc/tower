@@ -29,7 +29,8 @@ words that is for all targets, and in our own language, see [LOWLEVEL.md](LOWLEV
 `hypot` is now an ordinary procedure: it can be passed to `map`, and its arguments are checked. When its arguments
 are known to be flonums, a call costs what it costs in C.
 
-The body can also be an expression that uses the parameters by name, or statements:
+The body can also be an expression that uses the parameters by name, or statements (a `-` in a name is `_` in C, and a parameter called like a keyword of C gets one
+more: `if` is `if_`):
 
 ```scheme
 (define-host (cube (x double)) double (c "x * x * x"))
@@ -209,7 +210,7 @@ latter may be null, and are borrowed: the structure does not keep them alive.
 | `buffer` | `unsigned char *x`, `size_t x_length` | string, which C may change; only for parameters |
 | `pointer` | `void *` | any host value |
 | *name* | the type given to `define-host-type` | a value of this type |
-| `(function (type ...) type [(if-escape v)])` | pointer to a function | procedure; only for parameters |
+| `(function (type ...) type [(if-escape v)] [sync])` | pointer to a function | procedure; only for parameters. `sync`: for [JavaScript](HOST-JS.md) |
 | `(ref type)` | `const` pointer to a number, `bool` or `char` | what it points to; only for parameters of callbacks |
 | `any` | `word` | anything, as it is: see VALUES.md and `runtime/c/word.h` |
 | `void` | `void` | only for results |

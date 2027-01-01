@@ -16,55 +16,6 @@
        (let ,next ((,i ,from))
          (if (< ,i ,to) (begin ,@body (,next (+ ,i ,step))))))))
 
-;; A layout gives names to words in memory:
-;;
-;;     (define-layout (pair-object value 1) (head value) (tail value))
-;;
-;; describes what a value with tag 1 points to, or for (name word 0) what is at an
-;; address: fields of 8 bytes one after the other. It defines (pair-object-head p) and
-;; (set-pair-object-head! p x) for fields that are a word, a value or a double. A field
-;; of type `address' is where the rest begins, of any length: just (string-object-bytes s).
-(define-macro (define-layout reference . fields)
-  (let ((name (car reference)) (type (cadr reference)) (tag (caddr reference)))
-    `(begin
-       ,@(let loop ((l fields) (offset (- tag)))
-           (if (null? l) '()
-               (let* ((field (caar l)) (of (cadar l))
-                      (base (if (eq? type 'value) '(value->word p) 'p))
-                      (place (cond ((< offset 0) `(- ,base ,(- offset))) ((= offset 0) base) (else `(+ ,base ,offset))))
-                      (get (symbol-append name '- field)) (set (symbol-append 'set- name '- field '!)))
-                 (append
-                  (case of
-                    ((address) `((define-primitive (,get (p ,type)) word ,place)))
-                    ((word) `((define-primitive (,get (p ,type)) word (load ,place))
-                              (define-primitive (,set (p ,type) (x word)) void (store! ,place x))))
-                    ((value) `((define-primitive (,get (p ,type)) value (word->value (load ,place)))
-                               (define-primitive (,set (p ,type) (x value)) void (store-value! ,place (value->word x)))))
-                    ((double) `((define-primitive (,get (p ,type)) double (load-double ,place))
-                                (define-primitive (,set (p ,type) (x double)) void (store-double! ,place x))))
-                    (else (error "define-layout: fields are of type word, value, double or address, not" of)))
-                  (loop (cdr l) (+ offset 8)))))))))
-
-;;; ---------------------------------------------------------------- How values look
-
-;; See docs/VALUES.md.
-(define-layout (string-object value 2) (header word) (bytes address))
-(define-layout (symbol-object value 2) (header word) (value value) (name value) (hash word))
-
-(define-primitive (fixnum->word (x value)) word (shift-right (value->word x) 3))
-(define-primitive (word->fixnum (n word)) value (word->value (shift-left n 3)))
-(define-primitive (string-object-length (s value)) word (unsigned-shift-right (string-object-header s) 16))
-
-;;; ---------------------------------------------------------------- Numbers in bytes
-
-;; The double or float whose bytes begin at byte k of a string or bytevector, in the order of the machine. No checks: k is a fixnum, and all bytes
-;; are inside. For libraries: tests/gerbil/gambit-inline.scm.
-(define-primitive (%bytes-address (b value)) value (word->fixnum (string-object-bytes b)))
-(define-primitive (%bytes-double (b value) (k value)) double (load-double (+ (string-object-bytes b) (fixnum->word k))))
-(define-primitive (%set-bytes-double! (b value) (k value) (x double)) void (store-double! (+ (string-object-bytes b) (fixnum->word k)) x))
-(define-primitive (%bytes-float (b value) (k value)) double (load-float (+ (string-object-bytes b) (fixnum->word k))))
-(define-primitive (%set-bytes-float! (b value) (k value) (x double)) void (store-float! (+ (string-object-bytes b) (fixnum->word k)) x))
-
 ;;; ---------------------------------------------------------------- Strings
 
 ;; Multiplication carries each byte into all higher bits; at the end these are brought down, as tables use the
@@ -149,3 +100,13 @@
                    (%same-bytes? (string-object-bytes (symbol-object-name s)) name n)))
           place
           (loop (+ i 1))))))
+
+;;; ---------------------------------------------------------------- Numbers in bytes
+
+;; The double or float whose bytes begin at byte k of a string or bytevector, in the order of the machine. No checks: k is a fixnum, and all bytes
+;; are inside. For libraries: lib/gambit/gambit-inline.scm.
+(define-primitive (%bytes-address (b value)) value (word->fixnum (string-object-bytes b)))
+(define-primitive (%bytes-double (b value) (k value)) double (load-double (+ (string-object-bytes b) (fixnum->word k))))
+(define-primitive (%set-bytes-double! (b value) (k value) (x double)) void (store-double! (+ (string-object-bytes b) (fixnum->word k)) x))
+(define-primitive (%bytes-float (b value) (k value)) double (load-float (+ (string-object-bytes b) (fixnum->word k))))
+(define-primitive (%set-bytes-float! (b value) (k value) (x double)) void (store-float! (+ (string-object-bytes b) (fixnum->word k)) x))

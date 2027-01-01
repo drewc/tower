@@ -96,6 +96,34 @@
     (set! program-macros (filter (lambda (m) (not (eq? (car m) name))) program-macros))
     (table-delete! macro-table (own-full-name name))))
 
+;; What a file is called in what we write out: in positions ("file:line" in descriptions, backtraces and messages) and in prog.js. With
+;; --path-map OLD=NEW, a path that starts with OLD starts with NEW instead, the longest OLD first. For WebAssembly, whose files are sent to
+;; others, an absolute path that none of these covers is shortened: below the current directory it is relative to it, in Tower's library
+;; it is lib/..., and else only its last two parts stay. C keeps paths as they are: debuggers open them.
+(define path-maps '())                  ; ((old . new) ...), from the options
+(define (add-path-map! text)
+  (let ((at (string-index text #\=)))
+    (if (not (and at (> at 0))) (begin (write-string (string-append "error: --path-map wants OLD=NEW: " text "\n") stderr) (exit 64)))
+    (set! path-maps (cons (cons (substring text 0 at) (substring text (+ at 1) (string-length text))) path-maps))))
+(set! mapped-path (lambda (path)
+  (define (after prefix) (and (string-prefix? prefix path) (substring path (string-length prefix) (string-length path))))
+  (define (directory d) (if (or (string=? d "") (string-suffix? "/" d)) d (string-append d "/")))
+  (define mapped
+    (let loop ((l path-maps) (best #f))
+      (cond ((null? l) best)
+            ((and (string-prefix? (car (car l)) path) (or (not best) (> (string-length (car (car l))) (string-length (car best)))))
+             (loop (cdr l) (car l)))
+            (else (loop (cdr l) best)))))
+  (cond (mapped (string-append (cdr mapped) (after (car mapped))))
+        ((or (not wasm?) (not (string-prefix? "/" path))) path)
+        (else
+         (let ((here (directory (setting "PWD" "")))
+               (library (and (string-prefix? "/" library-directory) (directory library-directory))))
+           (cond ((and library (after library)) (string-append "lib/" (after library)))
+                 ((and (> (string-length here) 1) (after here)) (after here))
+                 (else (let ((parts (reverse (string-split path #\/))))
+                         (if (pair? (cdr parts)) (string-append (cadr parts) "/" (car parts)) (car parts))))))))))
+
 ;; Positions in a module do not depend on where the module is.
 (define (path-in-module path)
   (if this-unit (relative-path this-directory path) path))

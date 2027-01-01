@@ -1,0 +1,5 @@
+("page-one-literal a" 2)
+("only-one-xyzzy" k1 (quoted one) 4)
+("λnly-two-plugh" k2 6)
+1000
+("only-one-xyzzy" k1 (quoted one) 8)

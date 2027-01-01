@@ -1,0 +1,10 @@
+{
+  "name": "@mighty-gerbils/tower",
+  "version": "0.0.0",
+  "description": "Links a Gerbil web app and compiles it to WebAssembly, in node, without native tools",
+  "type": "module",
+  "exports": { ".": "./index.js" },
+  "files": ["index.js", "dist"],
+  "engines": { "node": ">=22" },
+  "private": true
+}

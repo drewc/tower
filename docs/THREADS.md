@@ -12,8 +12,10 @@ is in [RUNTIME.md](RUNTIME.md); the names are in [R7RS.md](R7RS.md).
 
 1. **Nobody starves.** A thread that is ready runs after a finite time, whatever the others do: compute without end, yield, create new threads, or
    wake each other up. (Unless a program uses priorities: then this holds among threads of the same priority.)
-2. **Threads that wait come first.** A thread that is woken goes before those that compute. It has a processor at once if one is idle; if all compute, the
-   one that has computed for longest is stopped at its next test for space. In both cases that is some microseconds, not a time slice.
+2. **Threads that wait come first.** A thread that is woken goes before those that compute. If all processors compute, the
+   one that has computed for longest is stopped at its next test for space: that is some microseconds, not a time slice. If one is idle, it is woken for the
+   thread, unless this did not pay the last few times (see *Whom to wake* below): then the thread runs when the one that woke it waits, yields or ends, and
+   after a tick, 1 ms, at the latest, on another processor.
 3. **But not always first.** Whoever is passed over by the class before it is owed as much time as that class has had, and gets it once this is a
    time slice of 5 ms. So a server that answers all the time leaves half of the processors to those that compute.
 4. **Equal threads get equal time**, also if their number and that of the processors do not divide. This is measured, not proven: see the table.
@@ -22,8 +24,16 @@ is in [RUNTIME.md](RUNTIME.md); the names are in [R7RS.md](R7RS.md).
    to the first in line, without being free in between.
 7. **No wake-up is lost**, and nobody waits by turning in a loop. The explorer tries this under all orders of steps for small programs (`make check-schedules`).
 
+8. **What one thread passes on, the other sees whole.** This holds for all that goes through a channel, a mailbox, a mutex, a condition variable, the end of a
+   thread or a promise: what was written before is seen after. An object stored in a variable or a field without any of these is whole, too, for
+   whoever finds it there: its fields have the values with which it was made.
+
 What is not promised: the order in which threads on different processors run; that a thread stays on its processor; that a thread waiting inside a
-callback from C is ever moved to another one.
+callback from C is ever moved to another one. And nothing about two plain variables: if one thread sets `data` and then `ready?`, another may see
+`ready?` before `data`, as the compiler and some processors (ARM; not x86) change the order. Use a channel, or a mutex.
+
+A continuation may be called in another thread than the one that captured it. What follows then belongs to the thread that called: if the end of the
+thread's procedure is reached, it is the caller that ends, with that result.
 
 ## How
 
@@ -39,8 +49,24 @@ a thread from a queue.
 **Who watches the clock?** An idle processor, if there is one, sleeps in the system until the first sleeper wakes up or a file is ready. If all are busy, the ticker
 does that. It does not take the thread itself, but stops one of the processors.
 
+**Whom to wake.** To wake a processor costs some microseconds on both sides. If all it finds is a thread that passes on a message and waits again, that was a
+waste, and the two that talk are on two processors now, and wake one for each word. Nobody knows beforehand what a thread will do, so the scheduler learns it: a processor
+may wake others for its threads four times. When one that came has been busy for longer than its waking costs (some 15 microseconds) until it has nothing to do again, there are four
+more; and one more with each tick. The ticker wakes somebody in each tick in which a thread is waiting for its turn. So work spreads to all processors at once, and threads
+that only talk to each other stay on one, about as fast as if there were no others. The price is in promise 2. For the same reason processors are started one by one, when there is work for them.
+
 **Balance.** A processor without work steals half of a queue. Two busy ones compare their queues once in a time slice, and one takes half of the difference: threads that only
 yield never leave a queue empty, so nobody would steal, and those in the short queue would have more turns.
+
+## In a page: the event loop
+
+In WebAssembly, JavaScript gets a turn only when the program leaves to it. A program with js bodies leaves when all its threads
+wait, and also after it has run for 8 ms (`wasm-breath` in `src/wasm-runtime.scm`) with threads that are ready: at the next
+alarm, which a thread reaches by what it allocates and by its loops. It goes on by a task of the event loop, so a page is painted
+while it renders, and input and timers come. The same thread goes on: the order of the threads and their time slices are as without
+the turn. Not while JavaScript is on the stack, nor under
+`(declare (not interrupts-enabled))`. A program that has made no thread yet, nor asked for `(current-thread)`, has none to set
+aside and gets no turn: in Gambit mode, the first thread that is started or waited for makes one.
 
 ## Time limits
 
@@ -54,6 +80,10 @@ yield never leave a queue empty, so nobody would steal, and those in the short q
 
 The timer is a thread that sleeps, and has nothing to do but wake the other one early, as an interruption does. That one then tries again, and only the clock decides whether it is too late.
 So a timer that is late itself does no harm, and an operation that can be done when the time is over is done.
+
+An operation with a limit is tried first, and looks at the clock only if it must wait: where Linux does not trust the counter of the processor (`cat
+/sys/devices/system/clocksource/clocksource0/current_clocksource` says `hpet`), to read the clock takes 1.5 microseconds, 100 times as long as to lock a mutex. A limit of 0 needs no clock at all. One of
+a second or more is counted from the last tick of the system, and can be up to 20 ms late, never early. `(sleep 0)` gives way to others, as `(thread-yield)`.
 
 ## Priorities
 
@@ -101,6 +131,27 @@ Not covered: a thread waiting inside a callback from C can only go on on its pro
 
 For this, some operations cost a little more on one processor (the least of 50 runs, before and now): a message there and back 166 and 176 ns, a condition variable 325 and
 360, to create and join 97 and 110; a mutex the same.
+
+29 December 2026, what operations cost, in ns: the least of 2 runs in the same minutes, load 12 to 20, clocksource `hpet`. Before: Tower before processors were woken only where that
+pays, and before time limits were lazy. Gambit has one processor; its numbers are those of its own names, those of Tower are of `(tower threads)`.
+
+| | 1 processor: before | now | Gambit | 16 processors: before | now |
+|---|--:|--:|--:|--:|--:|
+| create and join | 141 | 148 | 361 | 242 | 123 |
+| start 10^5 threads, then join them | 256 | 253 | 1734 | 211 | 236 |
+| join a thread that still runs | 230 | 214 | 386 | 475 | 213 |
+| yield: 2 threads; 10^5 threads | 30; 81 | 28; 75 | 78; 478 | 24; 32 | 18; 23 |
+| mutex: alone; 4 threads; 1000 that wait | 9; 20; 146 | 9; 20; 131 | 38; 71; 456 | 16; 403; 753 | 13; 180; 262 |
+| condition variable, there and back | 262 | 283 | 622 | 1323 | 419 |
+| message, there and back | 229 | 227 | 704 | 1559 | 451 |
+| a ring of 1000 threads, each step | 112 | 114 | 439 | 656 | 239 |
+| mailboxes, there and back; with a time limit | 285; 8624 | 286; 650 | 381; 1665 | 2013; 3846 | 407; 1097 |
+| mutex with a time limit | 1317 | 11 | 30 | 1382 | 11 |
+| receive, nothing there, limit 0 | 2657 | 78 | 31 | 2858 | 72 |
+| sleep 0 | 2767 | 82 | 165 | 1343 | 66 |
+
+So on one processor Tower is faster than Gambit in all of these but one: to look into an empty mailbox. On 16, messages and conditions cost up to twice as much as on one (before: seven times), but a
+mutex that 4 threads fight for costs nine times as much, 2.5 times as much as in Gambit on its only processor; and mailboxes are about as fast as there.
 
 ## What we took from Gambit, and what is different
 

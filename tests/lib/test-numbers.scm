@@ -8,7 +8,7 @@
 (check (list (number->string 255 16) (number->string -255 16) (number->string 5 2) (number->string low 2) (number->string 35 36))
        (list "ff" "-ff" "101" (string-append "-1" (make-string 60 48)) "z"))
 (check (map number->string (list 1.5 -0.5 100. 0. -0. 1e21 1e20 1e-7 1e-6 123.456 +inf.0 -inf.0 +nan.0 (/ 1 3)))
-       '("1.5" "-0.5" "100.0" "0.0" "-0.0" "1e21" "100000000000000000000.0" "1e-7" "0.000001" "123.456" "+inf.0" "-inf.0" "+nan.0" "0.3333333333333333"))
+       '("1.5" "-0.5" "100.0" "0.0" "-0.0" "1.0e21" "100000000000000000000.0" "1.0e-7" "0.000001" "123.456" "+inf.0" "-inf.0" "+nan.0" "0.3333333333333333"))
 (check-error (number->string 'a) "number->string: not a number: a")
 (for-each (lambda (radix)
             (check-error (number->string 5 radix) "number->string: not possible with this radix: 5")

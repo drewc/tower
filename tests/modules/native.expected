@@ -1,0 +1,40 @@
+a record type, a macro, a variable both ways, C of the module
+#t
+3 2.0 42 10
+102 102
+replaced 5
+a module that uses another
+#t
+25
+two with the same names in their C
+#t 1 2
+a library that is not there, then there
+  a module cannot be loaded: libthird.so: cannot open shared object file: No such file or directory
+#f
+#t 43
+compiled for another program, then the right file under the same name
+  a module cannot be loaded: ./fits.so was compiled for tower-abi:OTHER, this program is tower-abi:ABI
+#f
+#t yes
+what does not fit this program
+  a module cannot be loaded: ./clash.so does not fit this program: both define host-name
+#f the-hosts
+an error of the top level is itself
+  from the top level 
+#f
+two threads at once: it runs once, and both wait until it has
+  has 6 done
+  has 6 done
+what only a module's data holds stays
+9
+"this program was not built for loadable modules: see tower --with-modules"
+(2 42)
+(1 2 3)
+((atag) (btag))
+(2 101)
+#(2 3)
+modules run in the order given
+(2 1 20 10 201 201 5 5 4 4)
+("mine" "mine" "mine too" "mine too" ours)
+the library's own 1
+(abc "abc")

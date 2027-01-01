@@ -1,0 +1,18 @@
+#!/bin/sh
+# install-commands bin tower: writes the commands tower and tower-r7rs into the directory bin, for make install. They find the installed
+# compiler from their own place: tower is the way from bin to it, a relative path, so that both can be moved together.
+set -e
+command() {                             # name, what it runs
+    {
+        echo '#!/bin/sh'
+        echo 'case $0 in */*) self=$0 ;; *) self=$(command -v -- "$0") ;; esac'
+        echo '[ ! -L "$self" ] || self=$(readlink -f "$self")'
+        printf 'root=$(cd "${self%%/*}/%s" && pwd -P) || exit 70\n' "$relative"
+        echo "$2"
+    } >"$bin/$1"
+    chmod 755 "$bin/$1"
+}
+bin=$1 relative=$2
+command tower 'exec "$root/bin/tower" "$@"'
+# The compiler for Scheme by itself: for WebAssembly (--wasm) and C (-o prog.c). Its own default for --library is lib/ here.
+command tower-r7rs 'exec "$root/build/tower-r7rs" --library "$root/lib/" "$@"'

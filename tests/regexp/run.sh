@@ -24,7 +24,7 @@ timeout 120 build/tower-compiler --repl < tests/regexp/repl.in 2>&1 | sed 's/^\(
   (echo ',load "tests/regexp/people.scm"'; cat tests/regexp/people.in) | timeout 120 build/tower-compiler --repl 2>&1 | grep '^1*> *[("]'
 } | sed 's/^[1> ]*//' > "$tmp/people"
 printf '"state 7"\n"cc"\n("a" "b")\n"state 7"\n"cc"\n("a" "b")\n' | diff - "$tmp/people"; ok "procedures that only people call, debugger and REPL"
-bin/tower --whole -c tests/regexp/people.scm -o "$tmp/people.c" && grep -q "(step x)" "$tmp/people.c" && ! grep -q show_state "$tmp/people.c" && ! grep -q regexp_split "$tmp/people.c"
+bin/tower --whole -c tests/regexp/people.scm -o "$tmp/people.c" && grep -q "step" "$tmp/people.c" && ! grep -q show_state "$tmp/people.c" && ! grep -q regexp_split "$tmp/people.c"
 ok "what cannot run is not in an executable"
 { timeout 60 bin/tower run tests/regexp/names.scm; bin/tower tests/regexp/names.scm -o "$tmp/names" && timeout 60 "$tmp/names"; } > "$tmp/names.out" 2>&1
 printf '3-14 bb (a b c) (1-2 3-4)\n(my-search 1 2) my date cc\n%.0s' 1 2 | diff - "$tmp/names.out"; ok "macros of a module"

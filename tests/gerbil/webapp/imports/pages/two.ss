@@ -1,0 +1,5 @@
+(import :std/js ../say ./shared)
+(export)
+(say "two runs" shared)
+(js-import "./one.ss")
+(say "two has the one")

@@ -91,7 +91,7 @@
 ;; Write n bytes of s from i on: the system may take them in several bites.
 (define (%write-all port s i n)
   (when (> n 0)
-    (if (%thread) (wait-for-output (output-port-fd port)))
+    (if (%js-may-suspend?) (%wait-for (output-port-fd port) #t #f))
     (let ((written (%write (output-port-fd port) s i n)))
       (if (> written 0)
           (%write-all port s (+ i written) (- n written))
@@ -231,10 +231,37 @@
 
 (define %no-limit 1000000000000)
 
+;; A symbol, between bars if the reader would take its name for something else.
+(define (%write-name name port)
+  (define n (string-length name))
+  (if (%plain-name? name n) (%put-string name port)
+      (begin
+        (%put-byte 124 port)
+        (let loop ((i 0))
+          (when (< i n)
+            (let ((b (byte-ref name i)))
+              (if (or (eq? b 124) (eq? b 92)) (%put-byte 92 port))
+              (%put-byte b port))
+            (loop (+ i 1))))
+        (%put-byte 124 port))))
+(define (%plain-name? name n)
+  (define (digit? b) (and (<= 48 b) (<= b 57)))
+  (define (number? digits?)                 ; Perhaps. It has only bytes that numbers have; 1+ and - are none.
+    (let ((b (byte-ref name (- n 1)))) (and digits? (or (digit? b) (eq? b 46)))))
+  (and (< 0 n)
+       (not (eq? (byte-ref name 0) 35))     ; #
+       (not (member name '("." "+inf.0" "-inf.0" "+nan.0" "-nan.0")))
+       (let loop ((i 0) (digits? #f) (numeric? #t))
+         (if (= i n) (not (and numeric? (number? digits?)))
+             (let ((b (byte-ref name i)))
+               (cond ((or (%byte-is? b %delimiter) (memv b '(44 96 124))) #f)      ; , ` |
+                     ((digit? b) (loop (+ i 1) #t numeric?))
+                     (else (loop (+ i 1) digits? (and numeric? (or (memv b '(43 45 46 47)) (and digits? (memv b '(69 101)))) #t)))))))))      ; + - . / E e
+
 ;; `slashify?' distinguishes write from display.
 (define (%print x port slashify? depth length)
   (cond ((string? x) (if slashify? (%write-string-literal x port (< depth 1000000)) (%put-string x port)))
-        ((symbol? x) (%put-string (symbol-name x) port))
+        ((symbol? x) (if slashify? (%write-name (symbol-name x) port) (%put-string (symbol-name x) port)))
         ((fixnum? x) (%print-fixnum x port))
         ((pair? x)
          (cond ((<= depth 0) (%put-string "..." port))
@@ -247,7 +274,11 @@
         ((char? x) (if slashify? (%write-char-literal x port) (%put-char x port)))
         ((eq? x #t) (%put-string "#t" port))
         ((eq? x #f) (%put-string "#f" port))
-        ((flonum? x) (%put-string (number->string x) port))
+        ((flonum? x)
+         ;; The seed interpreter cannot run %number-into! (its word primitives are unbound), and
+         ;; this writer prints the compiler's own errors: Burger-Dybvig in numbers.scm, which the
+         ;; seed runs, keeps them coming. The R7RS writer has %number-into!, and so the saving.
+         (%put-string (%flonum->string x) port))
         ((vector? x)
          (if (<= depth 0)
              (%put-string "..." port)

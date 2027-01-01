@@ -77,14 +77,14 @@
 (define (%new-thread thunk name leave report)
   (let* ((parent (current-thread))      ; from now on there are threads
          (t (make-thread #f #f '() #f #f (if (pair? name) (car name) #f) 'closed #f #f))
-         (handlers (letrec ((failed (lambda (c) (%fail-thread t c leave report)))) (list failed)))   ; a name for %without-threads
+         (handlers (letrec ((failed (lambda (c) (%fail-thread c leave report)))) (list failed)))     ; a name for %without-threads
          (dynamic (cons (cons 'handlers handlers) (%dynamic))))
     (set-cdr! handlers handlers)        ; see %fail-thread
     (if (and (pair? name) (car name)) (begin (%register! parent) (%register! t)))     ; with #f it would never be taken out again
     (letrec ((start (lambda ()          ; has a name for %without-threads
                       (%set-dynamic! dynamic)
                       (set-thread-pending! t #f) ; now it can handle interruptions
-                      (%end-thread t #t (thunk)))))
+                      (let ((result (thunk))) (%end-thread (%thread) #t result)))))      ; perhaps not t: see %end-thread
       (set-thread-resume! t start))
     (if %ranking ((%ranking-ref 3) t parent))
     t))
@@ -113,7 +113,9 @@
 (define (%without-threads frames)
   (filter (lambda (f) (or (eq? (or (frame-name f) 'lambda) 'lambda) (not (%frame-from? f '("lib/threads.scm" "lib/r7rs/threads.scm"))))) frames))
 
-;; The three that follow are for our own thread, t, and do not return.
+;; The three that follow are for our own thread, t, and do not return. That is the one that comes to its end here, and not always the one
+;; that has begun there: a continuation captured in one thread may be called in another one, also if the first has ended. What
+;; remains to be done is then done by the one that calls it, also to end.
 ;; An interruption that has arrived comes first; none can come later.
 (define (%end-thread t ok? result)
   (let loop ()
@@ -127,7 +129,8 @@
 ;; wrong here, or is raised by an interruption, comes back here, and not to the program. The
 ;; latest error counts. While (leave) waits, we can still be told of things: it cleans up, so errors
 ;; are kept until it is done.
-(define (%fail-thread t c leave report)
+(define (%fail-thread c leave report)
+  (define t (%thread))
   (if (eq? (thread-pending t) 'reported) (%finish-thread t #f c))
   (leave)
   (let close ()
@@ -150,6 +153,7 @@
       (if (%record-word-cas! t %thread:waiting waiting #t)
           (for-each %ready! (reverse waiting))  ; who came first goes first
           (loop))))
+  (%in-order!)
   (if (thread-more t) (%abandon-all! t)))        ; there may be a list now: see %own!
 
 (define (%name->string x) (with-output-to-string (lambda () (display x))))
@@ -165,7 +169,7 @@
       (cond ((eq? waiting #t) #f)
             ((%record-word-cas! t %thread:waiting waiting (cons me waiting)))
             (else (enter me)))))
-  (cond ((eq? (thread-waiting t) #t) #t)
+  (cond ((eq? (thread-waiting t) #t) (%in-order!) #t)     ; then its result is there, too: see IN_ORDER in runtime/c/vm.h
         ((%late? until) #f)
         ((eq? (%wait-until t enter until) 'again) (%wait-for-end t until))
         (else #t)))
@@ -182,7 +186,8 @@
       (let ((value (enter me)))
         ;; From here on, somebody else may already be running `me'.
         (cond ((not (eq? value #t)) (set-thread-waits-for! me #f) value)
-              (else (if (procedure? (thread-pending me)) (%wake-early! me)) (%schedule)))))))
+              (else (%in-order!)        ; those who interrupt us first say so in `pending', then look here
+                    (if (procedure? (thread-pending me)) (%wake-early! me)) (%schedule)))))))
 
 (define (thread-yield) (if (%thread) (%yield) #f))
 
@@ -209,17 +214,20 @@
                        value)))))
       (%cancel-sleep timer)
       woken)))
-(define (%late? until) (and until (>= (%clock) until)))
+;; To read the clock can take longer than the rest of the operation: see %deadline in runtime/c/system.c. So first we try, and look at the clock only
+;; if we have to wait. 0 is a time long ago, for limits that are over at once.
+(define (%late? until) (%in-order!) (and until (or (eq? until 0) (%passed? until))))
 (define (%until limit) (if (and (pair? limit) (car limit)) (%from-now (car limit)) #f))    ; limit: the rest of the arguments
 
 ;; In a loop that waits for a change made by another thread; and any of 0 ... n - 1.
 ;; When schedules are explored (explore.scm), these are other procedures.
 (define (%spin) (thread-yield))
-(define (%any n) (remainder (quotient (%clock) 64) n))
+(define (%any n) (%any-of n))
 
-(define (%from-now seconds) (+ (%clock) (inexact->exact (floor (* seconds 1000000000)))))
+(define (%from-now seconds)             ; at most 15 years
+  (if (> seconds 0) (%deadline (inexact->exact (floor (* (min seconds 500000000) 1000000000)))) 0))
 
-(define (sleep seconds) (%sleep (%from-now seconds)))
+(define (sleep seconds) (if (> seconds 0) (%sleep (%from-now seconds)) (begin (thread-yield) (void))))
 (define (%sleep until)
   (let loop () (if (eq? (%wait 'time (lambda (me) (%sleep-until me until) #t)) 'again) (loop))))
 
@@ -228,11 +236,16 @@
 ;; Let others run until there is something to read from the file descriptor fd, or
 ;; room to write to it; or until so many seconds have passed: then the result is #f.
 ;; Rarely, it is #t in vain: be prepared to wait again. For host code; ports do this
-;; by themselves.
-(define (wait-for-input fd . seconds) (%wait-for fd #f (if (pair? seconds) (%from-now (car seconds)) #f)))
-(define (wait-for-output fd . seconds) (%wait-for fd #t (if (pair? seconds) (%from-now (car seconds)) #f)))
+;; by themselves. Best called after an operation that does not wait has failed: if something is there already, this takes longer than to try.
+;; Before input and output, where there are threads, we wait for the file, so that the others run. Not while a procedure of ours runs for
+;; JavaScript (lib/js.scm), which cannot wait: then we try, and it is an error only if the file is not ready.
+(define %js-callbacks 0)
+(define (%js-may-suspend?) (and (%thread) (eq? %js-callbacks 0)))
+(define (wait-for-input fd . seconds) (%wait-for fd 0 (if (pair? seconds) (%from-now (car seconds)) #f)))
+(define (wait-for-output fd . seconds) (%wait-for fd 1 (if (pair? seconds) (%from-now (car seconds)) #f)))
+;; write?: #f or #t; or 0 or 1, if that was just tried in vain.
 (define (%wait-for fd write? until)
-  (let ((woken (%wait fd (lambda (me) (or (%wait-for-fd fd write? me until) 'ready)))))
+  (let ((woken (%wait fd (lambda (me) (or (%wait-for-fd fd (if (eq? until 0) (or (eq? write? #t) (eq? write? 1)) write?) me until) 'ready)))))
     (if (eq? woken 'again)
         (%wait-for fd write? until)
         (or (eq? woken 'ready) (eq? woken fd)))))       ; else the time was over
@@ -323,7 +336,7 @@
 (define (new-mutex) (make-mutex #f))
 ;; The procedures whose names start with % take any record whose field 1 is such a state, or for a waiting room such a queue: a library may
 ;; have locks of another shape. It says which they are, so that they can be interrupted while they wait: see `%wake-early!'.
-(define (%state m) (%record-ref m 1))
+(define (%state m) (%record-word m 1))      ; a word, never a raw double; and not a field of a type that the compiler knows: raw fields stay possible
 (define (%other-mutex? x) #f)
 (define (%other-room? x) #f)
 (define (%adopt! mutex? room?) (set! %other-mutex? mutex?) (set! %other-room? room?))
@@ -348,7 +361,10 @@
           (else (%enter-mutex! m me)))))
 
 ;; #t once we have it, or #f if the time is over. Without a limit it is `%lock!', so that programs which only print do not contain time limits.
-(define (mutex-lock! m . limit) (if (null? limit) (%lock! m) (%lock-until! m (%until limit))))
+(define (mutex-lock! m . limit)
+  (cond ((null? limit) (%lock! m))
+        ((%record-word-cas! m 1 #f (or (%thread) #t)) #t)
+        (else (%lock-until! m (%until limit)))))
 (define (%lock! m) (or (%record-word-cas! m 1 #f (or (%thread) #t)) (%lock-later! m)))
 (define (%lock-later! m)
   (or (not (eq? (%wait m (lambda (me) (%lock-or-enter! m me))) 'again))
@@ -397,6 +413,7 @@
           ((and (pair? l) (eq? (car l) m)) #t)
           ((%record-word-cas! self %self:owned l
              (cons m (if (eq? t (%thread)) (filter (lambda (x) (and (not (eq? x m)) (eq? t (%owner x)))) l) l)))
+           (%in-order!)
            (not (eq? (thread-waiting t) #t)))    ; it ends just now: either it looks at the list after this, or we see it
           (else (%own! t m)))))
 ;; t ends, or has ended. First its list is closed: (ending mutex ...). Whoever gives it a mutex sees that, or is seen in the list. When all are
@@ -576,7 +593,8 @@
           (else (%enter-senders! c w)))))
 
 ;; #t, or #f if the time is over: then x has not been sent.
-(define (channel-send! c x . limit) (if (null? limit) (%send! c x) (%send-until! c x (%until limit))))
+(define (channel-send! c x . limit)
+  (cond ((null? limit) (%send! c x)) ((%try-send c x) #t) (else (%send-until! c x (%until limit)))))
 (define (%send! c x)
   (define (enter me) (set-thread-slot! me x) (or (%enter-senders! c me) 'again))
   (cond ((%try-send c x) #t)
@@ -643,7 +661,9 @@
 ;; The next value; the end-of-file object if the channel is closed and empty. (channel-receive! c seconds x): x if none
 ;; comes in time; without x, #f.
 (define (channel-receive! c . limit)
-  (if (null? limit) (%receive! c) (%receive-until! c (%until limit) (if (pair? (cdr limit)) (cadr limit) #f))))
+  (cond ((null? limit) (%receive! c))
+        ((%try-receive c (current-thread)) (%received (current-thread)))
+        (else (%receive-until! c (%until limit) (if (pair? (cdr limit)) (cadr limit) #f)))))
 (define (%receive! c)
   (define (enter me) (or (%enter-receivers! c me) 'again))
   (let ((me (current-thread)))
@@ -707,7 +727,7 @@
 (define (%select operations seconds else?)
   (define me (current-thread))
   (define n (vector-length operations))
-  (define until (if seconds (%from-now seconds) #f))
+  (define until #f)                     ; known when we have to wait
 
   (define (try-one i)
     (let* ((o (vector-ref operations i)) (c (car o)))
@@ -755,9 +775,10 @@
   (define (go)
     (cond ((if (= n 0) #f (try-all (%any n) n)))
           (else? '(else))
-          ((and until (>= (%clock) until)) '(timeout))
+          ((%late? until) '(timeout))
           (else (wait))))
-  (go))
+  (or (if (= n 0) #f (try-all (%any n) n))
+      (begin (if seconds (set! until (%from-now seconds))) (go))))
 
 ;; Remove offers that are dead, now that their choice is made.
 (define (%withdraw! c choice)

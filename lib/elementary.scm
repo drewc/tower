@@ -377,8 +377,8 @@
           (%e (+ (+ (- (* %xh %xh) %p) (* 2. (* %xh %xl))) (* %xl %xl))))
      (%with-ordered-sum ,ah ,al %p (+ %e (* 2. (* %x ,b))) ,@body)))
 
-;; x^n for |x| in 2^-20 .. 2^20 and 0 < n <= 40, by squaring, in two flonums: the error is far below that of the
-;; logarithm, and no step can overflow. 1/x^n instead, when down is 1.
+;; x^n for 0 < n < 256, by squaring, in two flonums: the error is far below that of the logarithm. x is so near to 1 that
+;; no step can overflow, nor lose bits below: see %squares-fit?. 1/x^n instead, when down is 1.
 (define-primitive (%small-power (x double) (n value) (down double)) double
   (let odd ((a x) (b 0.) (n (shift-right (value->word n) 3)))       ; a fixnum is 8 times its value in a word
     (if (= (bitwise-and n 1) 0)
@@ -409,6 +409,11 @@
 ;; Is |x| between them? What is no number, is not.
 (define-primitive (%size-between? (x double) (low double) (high double)) value
   (let ((a (if (< x 0.) (- x) x))) (if (< low a) (if (< a high) #t #f) #f)))
+;; Is |x|^n between 2^-900 and 2^900, for 0 < n < 256?
+(define (%squares-fit? x n)
+  (cond ((< n 41) (%size-between? x 9.5367431640625e-07 1048576.))
+        ((< n 129) (%size-between? x 0.0078125 128.))
+        (else (%size-between? x 0.125 8.))))
 ;; y as a fixnum, if it is an integer from -40 to 40, else 0
 (define-primitive (%small-exponent (y double)) value
   (if (< y 41.)
@@ -439,7 +444,7 @@
   (cond ((eq? n 2) (* x x))
         ((eq? n 3) (let ((r (%cube x))) (if (= r r) r (%flonum-integer-power-by-log x n))))
         ((eq? n -1) (/ 1. x))
-        ((and (< -41 n) (< n 41) (not (eq? n 0)) (%size-between? x 9.5367431640625e-07 1048576.)) (%small-power x (abs n) (if (< n 0) 1. 0.)))
+        ((and (< -256 n) (< n 256) (not (eq? n 0)) (%squares-fit? x (abs n))) (%small-power x (abs n) (if (< n 0) 1. 0.)))
         (else (%flonum-integer-power-by-log x n))))
 (define (%flonum-integer-power-by-log x n)
   (let* ((a (if (%negative-sign? x) (- x) x))

@@ -1,6 +1,6 @@
 > > error: fixnum overflow: 20 121645100408832000
   0 in f (typed:1): n = 20
-1> error: unbound variable: 1/2
+1> error: unbound variable: |1/2|
 2> 2> error: fixnum overflow: 20 121645100408832000
   0 in f (typed:1): n = 20
   1 in f (typed:1): n = 21

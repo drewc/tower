@@ -95,14 +95,26 @@ modules in it, and the files `main.main*` from `tower main.scm`. So a program th
 not even the library's macros are read. (Always compiled again are main programs with host code or C options of
 their own, those with warnings, so that you see them again, and R7RS programs with a macro that may read files when it is expanded.)
 
+All that is for the usual way: Tower Scheme, `gcc -O3` and no other options. What is made in another way is in a directory of its own below `.tower`, as `variant` in
+src/run.scm says: `core/` or `strict/` (pure R7RS) for another language, `safe/` for code with all tests (`--safe`, the REPL, the debugger), `generational/` for the other
+collector, and `options-HASH/` for other options of the C compiler, from `OPT`, `CFLAGS`, `CC` or the command line:
+
+    .tower/shapes.o                                      tower main.scm
+    .tower/options-748219354126035621/shapes.o           OPT=-O0 tower main.scm
+    .tower/core/options-748219354126035621/shapes.o      OPT=-O0 tower --core main.scm
+
+So one can go to and fro between two ways, and nothing is compiled again; and builds at the same time do not take each other's files. When new options
+come, the directories of others for which nothing was made for a week are deleted.
+
 `.tower` is only a memory of earlier work: it can be deleted at any time, and what another version of Tower has left there is
 ignored. It does not belong into version control.
 
 If the environment variable `TOWER_CACHE` names a directory, everything goes there instead, for sources in places that
 cannot be written. (So does the compiled library, if Tower's own `build/` cannot be written.) The file names then contain a hash of the source: `shapes-123456789.o`. Files are written elsewhere
 and then renamed, so several compilers can work on the same modules: at worst they do the same work twice.
-(But two that use different options at the same time each undo what the other did, and may give up. Give them different
-caches.) Nothing is ever deleted there; you may delete all of it, or whatever has not been used for long, whenever no compiler is running.
+Before an object is linked, another compiler may have replaced it, as somebody has saved the source in between. So a compiler links copies of its own
+(`hash-and-copy!` in src/run.scm), of the bytes that it has compared with the hash in the interface: what it links is always what it has compiled or checked. (tests/modules/variants.sh.)
+In the cache, nothing is ever deleted there; you may delete all of it, or whatever has not been used for long, whenever no compiler is running.
 
 The interface is text, a few S-expressions: the *exports*, the *macros* with the procedures they call, already
 expanded, the *primitives* made with `define-primitive`, and *items*: the module's definitions in the core language (`src/expand.scm`), as the optimizer left them,
@@ -150,7 +162,7 @@ interface changes, those that use the module follow, and so on.
 several at once if there are processors for it (`JOBS`). Each part is compiled to an object of its own, whose name in `shapes.parts/` is a hash of all that
 `gcc` makes it from: the part itself, the version, the options. If an object of that name is there already, it is used. Then the
 linker joins them to `shapes.o`. So lines inserted above cost one part, that with the data, and a new body two, sometimes three. Main programs and the shared
-objects of `tower run` are made in the same way. A part that reads a C header of yours is always compiled, as its text does not say what is in the header.
+objects of `tower run` are made in the same way. But if the main program of `tower run` is a single part and there is no `TOWER_STORE`, one command makes the shared object from the C, and no part is kept ([COMPILE-TIME.md](COMPILE-TIME.md#tower-run-after-an-edit)). A part that reads a C header of yours is always compiled, as its text does not say what is in the header.
 A module with host code is a single part: `gcc` should inline the C functions, and only one part can have them.
 
 **Side by side.** Before a program is compiled, `compile-modules-ahead!` (src/run.scm) reads which modules it uses, and which these use, and
@@ -182,6 +194,37 @@ To replace the procedure of the module, `(define (shapes#area s) ...)`. The rule
 with `,compile`: *what was compiled together may keep using the old one*, because it calls it directly. So the other procedures of
 `shapes.scm` do. Other modules use the new one, unless it was so small that it was inlined there. The REPL says so. For
 your own definitions, `,compile` again brings all up to date, and `,compile area` that one and those compiled before that call it; for modules, change the file and use it again.
+
+## Modules loaded into a program that runs
+
+For R7RS and `--gambit` programs: a module is compiled by itself into a shared object, and a program that runs links it in. Neither needs the
+other's source. (The same in WebAssembly: [SIDE-MODULES.md](SIDE-MODULES.md).)
+
+    $ tower --with-modules main.scm -o main           # modules can be loaded into it
+    $ tower --loadable-module part.scm -o part.so     # against Tower's library alone; part.scm may import libraries
+    $ tower --native-abi                              # the hash both carry
+
+In the program, `(load "part.so")` of `(gambit)`, or `%import-modules` of `(tower core)` with a list of paths. A shared object is known by
+its first bytes, and is never read as Scheme. `--gambit`, `--cc-option X` and `--ld-option Y` go with both commands; further `.c` and `.o`
+files after the source are linked in. (`--base main.scm` is accepted and makes no difference: a module fits any program.)
+
+**What is shared.** Global variables, by name: the module reads, assigns and defines those of the program and of other modules. So in a
+program built `--with-modules`, and in a module, no value of an own variable is put into the code, and calls of own procedures look at the
+variable; in an ordinary program they do not. Libraries of both (record types, macros, variables) are one: the program has all of its own.
+
+**What is checked**, before the module changes anything:
+
+- The hash: compiler, runtime and Tower's library, C compiler and machine, collector. Both must be equal. It is read from the file before
+  it is opened.
+- What the module relied on: that the program has each of its libraries, with the same source; that the program assigns no variable of a
+  library that may be in the module's code; and that they define no name both.
+
+A module that is refused, or lacks a shared library of C, leaves the program as it was, and can be loaded later: the file corrected, or the
+library installed. An error of its top level is raised as itself; what it did until then stays. Two threads that ask for a module run it
+once. Nothing is unloaded.
+
+Limits: ELF only. A module that assigns a variable of a *library* does not change what the program and other modules have compiled in.
+`(declare (block))` is not looked at: a program with modules loses its direct calls all the same.
 
 ## What it costs
 

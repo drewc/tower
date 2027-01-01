@@ -12,13 +12,13 @@ a: 3/2
 (report #<row name: "b" numbers: ...>)
 b: error: +: not both numbers: "five" 6
   0 in %exact+ (lib/exact.scm:N)
-  1 in sum (tests/debug/r7rs-debug.scm:6): operand = "five", _ = 6
+  1 in sum (tests/debug/r7rs-debug.scm:6): _ = 6, operand = "five"
   2 in sum (tests/debug/r7rs-debug.scm:6): operand = 1
   3 in report (tests/debug/r7rs-debug.scm:7)
   4 in for-each (lib/base.scm:N): f = #<procedure lambda tests/debug/r7rs-debug.scm:22>, l = (#<row name: "b" numbers: ...> #<row name: "c" numbers: ()>)
   5 in lambda (tests/debug/r7rs-debug.scm:21)
   6 in %main
-1>   1 in sum (tests/debug/r7rs-debug.scm:6): operand = "five", _ = 6
+1>   1 in sum (tests/debug/r7rs-debug.scm:6): _ = 6, operand = "five"
 1> ("it is" "five")
 1> 6"five"1> ("b" "a")
 1> 2
@@ -31,7 +31,7 @@ d: 2
   0 in length (lib/base.scm:N)
   1 in sum (typed:12): l = 1
 2> 1>   0 in %exact+ (lib/exact.scm:N)
-  1 in sum (tests/debug/r7rs-debug.scm:6): operand = "five", _ = 6
+  1 in sum (tests/debug/r7rs-debug.scm:6): _ = 6, operand = "five"
   2 in sum (tests/debug/r7rs-debug.scm:6): operand = 1
   3 in report (tests/debug/r7rs-debug.scm:7)
   4 in for-each (lib/base.scm:N): f = #<procedure lambda tests/debug/r7rs-debug.scm:22>, l = (#<row name: "b" numbers: ...> #<row name: "c" numbers: ()>)

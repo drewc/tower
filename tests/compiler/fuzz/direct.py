@@ -8,6 +8,7 @@ calls in each body, and it starts small, so there are not too many of them.
 import random
 
 NUMBERS = ['0', '1', '2', '3', '-1', '10', '255', '.5', '-1.5', '2.', '1e300', '1e-300', '1152921504606846975', '-1152921504606846976']
+FLONUMS = ['0.', '-0.', '1.', '.5', '-1.5', '2.', '3.', '1e300', '-1e300', '1e-300', '1e200', '(/ 1. 0.)', '(/ -1. 0.)', '(- (/ 1. 0.) (/ 1. 0.))']
 OTHERS = ["'()", "'a", '#f', "'(1 2)", '"s"']
 
 
@@ -16,6 +17,11 @@ class DirectGenerator:
         self.rng = random.Random(f'direct {number}')
         self.fixnums = self.rng.random() < .5   # mostly: then functions run for long before they stop
         self.numbers = self.rng.random() < .7   # only: likewise
+        self.flonums = random.Random(f'flonums {number}').random() < .4      # mostly: then parameters and results are doubles, src/doubles.scm
+        if self.flonums:
+            self.fixnums, self.numbers = False, self.rng.random() < .9
+        # Only arithmetic: a parameter that is needed as a word anywhere is no double, and most would be, if a body had all that others have.
+        self.pure = self.flonums and random.Random(f'pure {number}').random() < .7
         self.count = 0
         self.names = []
 
@@ -29,7 +35,35 @@ class DirectGenerator:
         self.count += 1
         return f'{base}{self.count}'
 
+    def pure_expr(self, vars, depth):
+        """Something that computes a flonum, if all its variables hold flonums."""
+        e = lambda: self.pure_expr(vars, depth - 1)
+        kind = self.rng.random()
+        if depth <= 0 or kind < .1:
+            return [self.pick('+-*'), self.atom(vars), self.pick(FLONUMS + ['n'])] if self.chance(.6) else self.pick(FLONUMS[:9])
+        if self.calls > 0 and kind < .45:
+            self.calls -= 1                     # an argument that is no flonum, now and then: a variable that is a fixnum, or a constant
+            args = [e() if self.chance(.85) else self.pick(['n', 'n', '3', '1152921504606846975']) for _ in range(2)]
+            return [self.pick(self.names), ['-', 'n', self.pick(['1', '1', '2'])]] + args
+        if kind < .65:
+            return [self.pick('+-*/'), e(), e()]
+        if kind < .75:
+            x = self.fresh('v')
+            return ['let', [[x, e()]], self.pure_expr(vars + [x], depth - 1)]
+        if kind < .9:
+            if self.chance(.15):
+                return ['if', ['fixnum?', self.pick(vars[1:])], '7', e()]
+            return ['if', ['<', self.pick(vars[1:]), self.pick(vars[1:] + FLONUMS)], e(), e()]
+        if self.calls > 0:
+            self.calls -= 1
+            m, x = self.fresh('m'), self.fresh('x')
+            return ['let', [[m, ['-', 'n', '1']], [x, e()]], ['begin', self.pick([['vector-set!', 'store@', '1', x], ['vector-set!', 'visits@', '0', ['+', ['vector-ref', 'visits@', '0'], '1']]]),
+                                                             [self.pick(self.names), m, e(), e()]]]
+        return e()
+
     def constant(self):
+        if self.flonums and self.chance(.96):
+            return self.pick(FLONUMS)
         if self.fixnums and self.chance(.95):
             return self.pick(NUMBERS[:7])
         return self.pick(NUMBERS) if self.chance(.9) or self.numbers else self.pick(OTHERS)
@@ -44,13 +78,15 @@ class DirectGenerator:
 
     def test(self, vars):
         x, y = self.atom(vars), self.atom(vars)
+        if self.flonums and self.chance(.8):
+            return ['<', self.pick([v for v in vars if v != 'n']), self.pick([y, self.constant()])]
         return self.pick([['fixnum?', x], ['pair?', x], ['eq?', x, "'a"], ['if', ['fixnum?', x], ['<', x, self.pick(['1', '5'])], '#f'], ['<', x, y], ['=', 'n', '2']])
 
     def expr(self, vars, depth, tail=False):
         """tail: may it be a loop's or procedure's next turn?"""
         e = lambda: self.expr(vars, depth - 1)
         if depth <= 0:
-            return self.atom(vars)
+            return ['*', self.atom(vars), '1.'] if self.flonums and self.chance(.3) else self.atom(vars)
         kind = self.rng.random()
         if self.calls > 0 and kind < .3:
             return self.call(vars, depth)
@@ -91,6 +127,13 @@ class DirectGenerator:
         for name in self.names:
             self.calls = 3
             vars = ['n', 'a', 'b']
+            if self.pure:
+                body = self.pure_expr(vars, 4)
+                while self.calls > 1:
+                    body = ['+', self.pure_expr(vars, 2), body]
+                self.calls = 0
+                forms.append(['define', [name, 'n', 'a', 'b'], ['if', ['<', 'n', '1'], self.pure_expr(vars, 1), body]])
+                continue
             body = self.expr(vars, 5)
             while self.calls > 1:               # at least two
                 body = self.pick([['-' if self.numbers else 'cons', self.call(vars, 2), body], ['+', body, self.call(vars, 2)], ['let', [['a', body]], self.call(vars, 2)]])

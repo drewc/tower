@@ -44,16 +44,19 @@
 
 ;;; ---------------------------------------------------------------- Buffering
 
+(define (%wait-to-read port) (if (and (%thread) (input-port-fd port)) (%wait-for (input-port-fd port) #f #f)))
+
 ;; Read more bytes after those in the buffer, keeping what is unread. Return #f
 ;; at the end of the file.
 (define (%refill! port)
-  (if (and (%thread) (input-port-fd port)) (wait-for-input (input-port-fd port)))  ; first: an interruption may read, too
+  (if (and (%js-may-suspend?) (input-port-fd port)) (%wait-to-read port))  ; first: an interruption may read, too
   (if (not (input-port-fd port))
       #f
       (let ((buffer (input-port-buffer port)) (pos (input-port-pos port)))
         (let ((unread (- (input-port-end port) pos)) (size (string-length buffer)))
-          ;; Slide to the start of the buffer; grow it if more than half is unread.
-          (let ((new (if (> (* 2 unread) size) (make-string (* 2 size) 0) buffer)))
+          ;; Slide to the start of the buffer. Grow it if more than half is unread; or if the last read has filled it, so that a large file
+          ;; is read in large pieces, and a small one or a terminal needs no more than at first.
+          (let ((new (if (or (> (* 2 unread) size) (and (= (input-port-end port) size) (< size 65536))) (make-string (* 2 size) 0) buffer)))
             (string-copy! new 0 buffer pos unread)
             (set-input-port-buffer! port new)
             (set-input-port-pos! port 0)
@@ -72,7 +75,7 @@
           (else -1))))
 
 ;; What a byte is to the reader, as a set of bits.
-(define %delimiter 1)                   ; whitespace or ()[]";'
+(define %delimiter 1)                   ; whitespace or ()[]";'|
 (define %not-space 2)
 (define %in-string 4)                   ; not to be copied blindly: " \ and ends of lines
 (define %in-symbol 8)                   ; the same between bars: | \ and ends of lines
@@ -82,7 +85,7 @@
     (define (add! bits bytes)
       (for-each (lambda (b) (byte-set! classes b (bitwise-or bits (byte-ref classes b)))) bytes))
     (byte-set! classes 32 0)
-    (add! %delimiter '(9 10 11 12 13 32 34 39 40 41 59 91 93))
+    (add! %delimiter '(9 10 11 12 13 32 34 39 40 41 59 91 93 124))
     (add! %in-string '(10 13 34 92))
     (add! %in-symbol '(10 13 92 124))
     classes))

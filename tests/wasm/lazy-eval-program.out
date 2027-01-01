@@ -1,0 +1,20 @@
+error
+(3 42 inner 2)
+(outer (before after))
+(#t #t #t #t)
+(11 12 12)
+(3 #t #t)
+(#t #t #t (#<procedure car> . car) (#<procedure twice tests/wasm/lazy-eval-program.scm:21> . twice) (#<procedure vector-ref> . vector-ref) (#<procedure car> . car) (#<procedure twice tests/wasm/lazy-eval-program.scm:21> . twice) (#<procedure car>))
+("inside" #t)
+set
+(error "made by eval" (1 2))
+(error "car: not a pair:" (5))
+(raised thrown)
+"unbound variable:"
+"made by the program"
+4
+outer
+1000
+300
+(constant-of-eval "a string" 6)
+(car 3 made-before)

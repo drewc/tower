@@ -111,6 +111,76 @@
     ((fork)                             ; a tree of threads, each with little to do
      (cost "tree of 2^17 threads, each some 5 us" 131071
        (lambda () (let grow ((d 16)) (if (= d 0) (fib 12) (let ((t (start (lambda () (grow (- d 1)))))) (fib 12) (grow (- d 1)) (finish t)))))))
+    ;; ---- Many threads, and those that wait
+    ((many million)                     ; more than fit into the cache; all are started, then all joined
+     (let ((n (if (eq? what 'many) 100000 1000000)))
+       (cost (if (eq? what 'many) "start 10^5, then join them" "start 10^6, then join them") n
+         (lambda () (for-each finish (list-of n (lambda (i) (start (lambda () i)))))))))
+    ((running)                          ; who joins has to wait, always
+     (cost "join a thread that still runs" 200000
+       (lambda () (times 200000 (lambda (i) (finish (start (lambda () (pass) (pass) i))))))))
+    ((herd throng)                      ; the stacks of 10^5 threads do not fit into the cache
+     (let* ((n (if (eq? what 'herd) 1000 100000)) (turns (quotient 1000000 n)))
+       (cost (if (eq? what 'herd) "yield, 1000 threads" "yield, 10^5 threads") 1000000
+         (lambda () (for-each finish (list-of n (lambda (i) (start (lambda () (times turns (lambda (i) (pass))))))))))))
+    ((deep)                             ; who yields is 1000 calls deep, and returns from 10 of them each time
+     (cost "yield with a deep stack" 400000
+       (lambda ()
+         (define (down n) (if (= n 0) (begin (times 200000 (lambda (i) (climb 10))) 0) (+ 1 (down (- n 1)))))
+         (define (climb n) (if (= n 0) (begin (pass) 0) (+ 1 (climb (- n 1)))))
+         (for-each finish (list-of 2 (lambda (i) (start (lambda () (down 1000)))))))))
+    ((ring)                             ; 1000 threads, each passes on what it gets to the next
+     (let* ((n 1000) (posts (list->vector (list-of n (lambda (i) (new-post 0))))))
+       (cost "a ring of 1000 threads, each step" 1000000
+         (lambda ()
+           (let ((l (list-of n (lambda (i)
+                      (start (lambda ()
+                        (times 1000 (lambda (j) (let ((x (get! (vector-ref posts i))))
+                          (if (< x 999999) (put! (vector-ref posts (modulo (+ i 1) n)) (+ x 1))))))))))))
+             (put! (vector-ref posts 0) 0)
+             (for-each finish l))))))
+    ((mail)                             ; thread-send and thread-receive, there and back
+     (cost "mailboxes, there and back" 200000
+       (lambda ()
+         (let* ((me (current-thread))
+                (t (start (lambda () (times 200000 (lambda (i) (send-to! me (receive!))))))))
+           (times 200000 (lambda (i) (send-to! t i) (receive!)))
+           (finish t)))))
+    ((flood)                            ; messages that wait
+     (cost "10^6 messages to one mailbox, then receive them" 1000000
+       (lambda () (let ((me (current-thread))) (times 1000000 (lambda (i) (send-to! me i))) (times 1000000 (lambda (i) (receive!)))))))
+    ((limits)                           ; with a time limit that is never reached; and one that is over at once
+     (let ((m (new-lock)))
+       (cost "mutex, with a time limit" 1000000 (lambda () (times 1000000 (lambda (i) (lock-within! m 10) (unlock! m)))))
+       (cost "receive, nothing there, limit 0" 1000000 (lambda () (times 1000000 (lambda (i) (receive-within! 0))))))
+     (let ((t #f) (me (current-thread)))
+       (cost "mailboxes, there and back, with a time limit" 200000
+         (lambda ()
+           (set! t (start (lambda () (times 200000 (lambda (i) (send-to! me (receive-within! 10)))))))
+           (times 200000 (lambda (i) (send-to! t i) (receive-within! 10)))
+           (finish t)))))
+    ((naps)                             ; many short ones
+     (cost "10^4 threads sleep 10 times for no time" 100000
+       (lambda () (for-each finish (list-of 10000 (lambda (i) (start (lambda () (times 10 (lambda (j) (nap 0)))))))))))
+    ((crowded)                          ; 1000 threads want one mutex, whose owner yields
+     (let ((m (new-lock)) (count 0))
+       (cost "mutex, 1000 threads wait for it" 200000
+         (lambda ()
+           (for-each finish (list-of 1000 (lambda (i) (start (lambda () (times 200 (lambda (j) (lock! m) (set! count (+ count 1)) (pass) (unlock! m))))))))))
+       (if (not (= count 200000)) (error "a mutex does not exclude" count))))
+    ((broadcast)                        ; 1000 threads wait for each round
+     (let ((m (new-lock)) (room (new-condition)) (round 0) (here 0) (n 1000))
+       (cost "1000 threads meet, each arrival" 200000
+         (lambda ()
+           (for-each finish
+             (list-of n (lambda (i)
+               (start (lambda ()
+                 (times 200 (lambda (j)
+                   (lock! m)
+                   (set! here (+ here 1))
+                   (if (= here n) (begin (set! here 0) (set! round (+ round 1)) (signal-all! room))
+                       (let loop () (if (= round j) (begin (wait-for room m) (loop)))))
+                   (unlock! m))))))))))))
     ;; ---- Delays, while 2 times as many threads as processors compute
     ((wake)
      (let ((l (list-of (* 2 cores) (lambda (i) (start compute)))))

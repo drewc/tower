@@ -118,7 +118,12 @@ Status: `[ ]` to do, `[~]` in progress, `[x]` done.
 ## The direction since 24 December, 23:15: a real Scheme
 
 Decided by the owner: R7RS-small conformance comes first, and the core language is the layer beneath it.
-- [x] Chibi's R7RS suite, unchanged, with `make check-chibi`: 1302 pass, 16 fail that ask for more than the report (docs/R7RS.md)
+- [x] Chibi's R7RS suite, unchanged, with `make check-chibi`: 1308 pass, 13 fail that ask for more than the report (docs/R7RS.md)
+- [x] The report sentence by sentence, chapters 2 to 7, as programs that run compiled, with `load`, in the REPL and with `--r7rs`: `tests/r7rs/*-rules.scm`, `ways.sh`
+- [x] Powers that are not integers, and `exp`, `log`, `sin` ... correctly rounded, without libm (Drew Crampsie, lib/elementary.scm), 29 December
+- [ ] Integer powers of flonums from 4 up take longer than plain products (x^4 15 ns instead of 9), for an exact result. Those from 41 to 255 no longer go by the logarithm if x is near enough to 1: 45 to 61 ns instead of 95. Faster ways for the small ones?
+- [ ] tests/compiler/fuzz/constructs.scm (for coverage.py) does not compile any more: it includes the compiler's files, and ten are missing. It should import `(tower compiler)`, which did not exist then
+- [ ] `(integer->char #xD800)` should be an error, as no string can hold it: the test is in the primitive (src/backend-c.scm)
 - [x] Complex numbers and `(scheme complex)`; programs without them pay nothing in time (nbody 0.6%), 11 to 53 KB in size
 - [~] ecraven's r7rs-benchmarks: right results first, times when the machine is quiet
 - [x] An expander with sets of scopes (Flatt 2016): syntax objects with source lines, `syntax-case`, phases, a macro stepper. If
@@ -233,9 +238,10 @@ Fast builds still count, as far as the development loop needs them. The expander
       bench/: the collector (branch `generations`: decide again with programs that allocate much; size of the young part against the caches; huge pages);
       layout of objects and frames; the R7RS library (strings, output, `equal?`, `assoc`, hash tables, bignums); placement and alignment of code (moves small programs by up to
       20%); gcc's profile feedback and options for each part; time to start; memory bandwidth with several processors
-- [~] A development build: after a change of one line in the compiler, 88 of its 90 C files differ only in numbers, places in the data, but all are compiled
-      again (225 s CPU). With names for places, as modules have them, two or three are (branch `places`). Then `make quick`: the previous compiler
-      writes the C instead of the seed; `make` still starts from the seed
+- [x] A development build: `make quick` after a change of one line takes some 15 s on a busy machine. One generation by the last good compiler, a store of
+      objects by content, data in assembler ([COMPILE-TIME.md](COMPILE-TIME.md#the-development-loop)). `make` still proves that the seed gives the same C
+- [ ] `make check` within a minute after a small change: choose tests by what they depend on, or first what fails most often. Not begun. Without that, the whole
+      of it takes 217 s of processor time if little has changed, half a minute with 8 jobs
 - [x] Line editing in the REPL: history, completion of names, brackets, expressions of several lines (docs/REPL.md)
 - [x] SRFIs 1, 8, 69, 133, 132, 152, 26, 151, 28 and 2, in this order, at no cost for programs that do not import them; what a program does not use of
       any library is dropped (branch `srfi`)
@@ -314,7 +320,7 @@ Nothing waits for these; each says what is the case until you decide.
     ccache, for 93 of its 95 pieces (not `host` and `r7rs`): 4700 s of processor time, 88% of it in gcc. 1300 s of this were the library, compiled
     several times, mostly because of the measurement (the library is found by the name of the compiler, and that was a new one); without them it is some 3350 s, 84% in
     gcc. So the tests themselves need some 540 s, about half a minute on 16 processors: one minute is possible only if gcc has much less to do. Postponed.
-    Where to begin then: parts that start together and each compile the same library; `-O2` and `-O3` where a test does not need them;
+    (Since 29 December, `TOWER_STORE`: 217 s when little has changed.) Where to begin then: parts that start together and each compile the same library; `-O2` and `-O3` where a test does not need them;
     the runtime compiled again for each test program with special flags.
 16. **Characters above ASCII in core strings.** Strings are bytes, so `(string-ref s i)` in "é" is a half of it, and `(write-char (string-ref s i))` writes
     wrong text without an error (R7RS programs are right). Proposal: bytes from 128 become characters of their own kind, as in Emacs, which
@@ -350,12 +356,30 @@ Not taken: Gerbil publishes no measurements of these on the pages we read, so ea
 Not Gambit's source objects, which wrap each subexpression: data stay plain, with their places beside them. gambit-eval.scm imitates those only for Gerbil.
 
 - [ ] `read-syntax`: the default reader gives syntax objects of `(tower syntax)`, which know their places (`syntax-source`). No second kind of object for source
-- [ ] `datum->ir`, the inverse of `--ir`; then the lower IR in the steps of docs/LOWER-IR.md: blocks with the same C, then sharing, for much less C
-- [ ] Both IRs for programs, attributes with one definition each, passes of one's own (docs/PIPELINE.md); inlining again where the facts have named the procedure
-- [ ] `(tower ast)`: the expanded core language, after macros and before optimization, as an interface that stays: constructors, accessors, from and to
-  plain lists. For linters, analyses, other front ends. What comes later (`,ir`) can be looked at, without a promise
-- [ ] `(tower compiler)`: `expand`, `compile`, `compile-file` as procedures, which `,compile` uses too. First the state of the compiler has to move from global
-  variables to a context, so that several compilations do not disturb each other; and an error that says so if there is no C compiler
+- [x] `data->ir`, the inverse of `--ir`
+- [x] Variables keep their place in the frames of a procedure; what follows a join is shared, with copies for a reason: a third less C, faster programs (docs/LOWER-IR.md)
+- [x] The compilers are compiled with `--small`: nearly everything once, half the C, 40% less time in gcc (docs/LOWER-IR.md), 29 December
+- [x] What each operation tests, once and as data, for the optimizer, the checker and all back ends: src/checks.scm, 29 December
+- [x] WebAssembly, for node and browsers, without any other tool (Drew Crampsie; docs/BACKENDS.md, docs/WASM.md), 29 December
+- [ ] WebAssembly: JavaScript as host, with an interface of our own (docs/HOST-JS.md)
+- [x] What both back ends decide in the same way is in a file of its own, src/segments.scm: 300 lines that were in the C back end, 29 December
+- [x] The lower IR as data: `tower --to segments`, a line for each segment with its kind, frame, test, code and copies; checked in each compilation; equal ones are there once (docs/LOWER-IR.md), 29 December
+- [ ] **Owner's decision: one compiler for core and R7RS instead of two.** Each change of the compiler is compiled twice today, as build/tower-compiler and build/tower-r7rs have most of their code in common. A probe with one program for both wrote 787,000 lines of C instead of 627,000 + 732,000 (42% less), and
+      the same C for programs in both languages; only three names collided. The price: the REPL, `eval` and `tower run` for core live in the compiler, and would then be on top of the library with exact numbers and the names of R7RS, so they would need a wall between the two. The seed would go on with the part for core
+- [x] The WebAssembly back end writes from the same segments: smaller and faster, 29 December
+- [ ] WebAssembly: a copy of a loop behind a call that only goes back to itself needs no `goto`, only a `loop`
+- [x] A procedure that calls something unknown and then itself, with captured variables: the segment behind the call has the loop, on purpose. gcc did it or not, by chance (docs/DIRECT.md)
+- [ ] Loops in loops that call something: the segment behind the call has a copy of both, but the outer one enters the inner one by a jump to another segment. It could go to the copy, if a variable that is bound
+      again is assigned and not declared once more (nbody: +2% now, and probably less than before then)
+- [ ] A small loop is there four times (`rounds-per-test`), and all of that again in the segment that goes on after an interrupt. That one could enter the first, if it can pass the variables
+- [ ] Some 5,000 places in the C of the compiler ask whether a global variable is bound, though it always is by then: that needs a proof in the upper IR
+- [x] Core and the IR for programs, passes of one's own, compilers for other languages (docs/COMPILER-LIBRARY.md), 29 December
+- [ ] The same in executables: they would contain the compiler, as some already contain `eval`. **Waits for the owner's decision**, as it is much code for few programs
+- [ ] The same for programs in the core language, with their modules
+- [ ] Attributes with one definition each (docs/PIPELINE.md)
+- [x] Inlining again where the facts have named the procedure: src/inline.scm
+- [ ] Now that the back end shares what follows a join: inline procedures with several results and calls inside, not in tail position, too (`procedure-to-inline`)
+- [ ] The REPL's `,compile` through the procedures of `(tower compiler)`
 
 ## Modules and projects (docs/PROJECTS.md)
 
@@ -375,6 +399,9 @@ Not Gambit's source objects, which wrap each subexpression: data stay plain, wit
 - [ ] Large generated programs (found with Gerbil, 285,000 lines): all code at top level is one procedure, `%main` (145,000 lines of C, 81 s of gcc); part 0 holds all tables (1.5 GB of gcc, 3.3 before: docs/COMPILE-TIME.md), and the compiler keeps its 1.9 GB while gcc runs
 - [ ] `(define g h)` where h comes from another module: calls of g are still unknown there (with `--whole` they are not)
 - [x] Gerbil's expander and compiler on Tower: Gerbil builds itself, to a fixed point (docs/GERBIL.md), 28 December
+- [x] Gerbil's HTTP server on Tower, on one core and several, against Gambit (docs/GERBIL.md, bench/gerbil-httpd), 30 December
+- [ ] The rest of Gerbil's distribution: machine code for all modules, loaded by `gxi`; the library's own tests; `macro-character-port-...` for `std/parser/ebnf`
+- [ ] The slowest 1% of the answers of that server: find out whether it is the collector
 - [ ] The C is some 24 times as long as the Scheme (found with Gerbil: 6 MB, 145 MB): share paths that are now copied, shorter names, strings from a table
 - [ ] Before any port to ARM: gcc fuses a multiplication and an addition there by default. The library's low-level procedures are safe (`ROUNDED`), but the flonum results of programs may differ between machines
 
@@ -396,4 +423,6 @@ Not Gambit's source objects, which wrap each subexpression: data stay plain, wit
   continuation that is entered twice breaks it, so none may be captured in between
 
 ## Later (the design allows for it, the user asked not to build it yet)
+- One back end for all targets: targets as data, segments in which nothing is left to decide, each primitive defined once: a design in
+  UNIVERSAL-BACKEND.md, in eight steps. The first four before any third target.
 - Other targets: JavaScript, x86-64 with our own assembler. The seam is docs/IR.md.

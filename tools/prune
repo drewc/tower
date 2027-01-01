@@ -1,0 +1,8 @@
+#!/bin/sh
+# Remove from a directory of objects, see TOWER_STORE in bin/tower, those that were not used for the longest time, until the others take
+# at most so many megabytes:
+#
+#     tools/prune directory megabytes
+[ -d "$1" ] || exit 0
+cd "$1" || exit 1
+ls -lt | awk -v most="$2" 'NR > 1 { sum += $5 } sum > most * 1000000 { print $NF }' | xargs -r rm -f

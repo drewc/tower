@@ -20,8 +20,8 @@
 (check (message (lambda () (half 1/2))) => "half: x is not of type double: 1/2")
 
 ;; Names are hygienic, those that a parameter or the program hides too.
-(define (f list define) (define-host (g (begin int) (if int)) int (c "begin * 10 + if_")) (+ list define))
-(check (f 1 2) => 3)
+(define (f list define) (define-host (g (begin int) (if int)) int (c "begin * 10 + if_")) (+ (g 3 4) list define))
+(check (f 1 2) => 37)
 
 ;; Strings are those of R7RS, in UTF-8 for C. Bytes are bytevectors.
 (define-host (c-length (s string)) size (c "strlen"))

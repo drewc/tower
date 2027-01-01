@@ -1,0 +1,13 @@
+()
+(1 . (2 . ()))
+(1 . 2)
+(1 . ((2 . 3) . 4))
+string:a😀b
+symbol:name
+keyword:name
+(true . (false . (-7 . ())))
+#(string:v symbol:s #())
+foreign:object
+procedure
+(foreign:object . (procedure . ()))
+((7 "seven"))

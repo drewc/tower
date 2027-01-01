@@ -587,7 +587,7 @@ class Tester:
     def tower(self, directory, *arguments, seconds=600, **env):
         cwd = {'PWD': directory}
         return run(['sh', '-c', 'cd "$1" && shift && exec "$@"', 'sh', directory, self.tree + '/bin/tower', *arguments], seconds, 1500,
-                   env={**os.environ, **cwd, 'OPT': self.options.opt, 'JOBS': '1', 'TOWER_MEMORY': '1500', 'TOWER_CACHE': '', **env})
+                   env={**os.environ, **cwd, 'OPT': self.options.opt, 'JOBS': '1', 'TOWER_MEMORY': '1500', 'TOWER_CACHE': '', 'TOWER_STORE': '', **env})
 
     def place(self, work, luck):
         """Where to call tower from, and how the project's directory is called there."""

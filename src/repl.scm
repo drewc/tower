@@ -409,9 +409,18 @@
 ;; What the compiler writes for a call of a primitive, if this is simple.
 (define (in-c name)
   (match (table-ref op-templates name #f)
-    ((kind test template) (if (and (string? template) (or (not test) (string? test)))
-                              (string-append ": in C, " template (if test (string-append ", after the test " test) "") ", where $1 is the first argument") ""))
+    ((kind template) (let ((test (string-join (map (lambda (test) (for-operands (cadr (table-ref op-templates (car test) #f)) (cdr test)))
+                                                   (remove (lambda (test) (eq? (car test) '%flonum-promised?)) (operation-check name)))
+                                              " && ")))
+                       (string-append ": in C, " template (if (string=? test "") "" (string-append ", after the test " test)) ", where $1 is the first argument")))
     (_ "")))
+
+(define (for-operands template positions)     ; $1 becomes that of the first position
+  (let loop ((l (string->list template)) (result '()))
+    (cond ((null? l) (list->string (reverse result)))
+          ((and (memv-char? (car l)) (pair? (cdr l)) (char-numeric? (cadr l)))
+           (loop (cddr l) (cons (integer->char (+ 48 (list-ref positions (- (char->integer (cadr l)) 49)))) (cons (car l) result))))
+          (else (loop (cdr l) (cons (car l) result))))))
 
 ;; Procedures of the library, and compiled ones, know their file and line: "lib/base.scm:126". The text there, with the comment before it; or #f.
 (define (source-in-file f)
@@ -723,7 +732,7 @@
   (let loop ((lines (string-split text #\newline)) (ours? #f))
     (if (pair? lines)
         (let* ((made (and (comment? (car lines)) (comment-name (car lines))))
-               (ours? (if made (made-from? made name) (and ours? (not (string-prefix? "#" (car lines)))))))
+               (ours? (if made (made-from? made name) (and ours? (not (string-prefix? "#" (car lines))) (not (string-prefix? "KEEP(" (car lines)))))))      ; for the linker
           (f (car lines) ours?)
           (loop (cdr lines) ours?)))))
 
@@ -802,7 +811,7 @@
                        (define (shell . l) (if (not (= 0 (%run-command (string-append* l)))) (error "cannot show machine code: gcc or objdump failed")))
                        (write-c program (string-append file ".c") (map unit-name (used-units)))
                        (set! names (segment-names (read-file (string-append file ".c")) name))
-                       (compile-object directory "module" shell #f)
+                       (compile-object directory "module" shell (shared-parts-directory))
                        (shell "objdump -dr --no-show-raw-insn " (quoted (string-append file ".o")) " > " (quoted (string-append file ".s")))
                        (read-file (string-append file ".s"))))))
         (let loop ((lines (string-split text #\newline)) (ours? #f))

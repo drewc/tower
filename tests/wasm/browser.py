@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """browser.py [-w] [-f file]... [-o file=ours]... browser loader.js program.wasm argument...
+browser.py -j [-w] [-f file]... [-o file=ours]... browser program.js argument...       a program of the JavaScript back end
 
-Runs a program in a page of Chromium or Firefox without a window, with -w in a worker, and prints and returns what it does: so for run.sh a browser is an engine
+Runs a program in a page of Chromium, Firefox, WebKit or Safari (../gerbil/browser.js) without a window, with -w in a worker, and prints and returns what it does: so for run.sh a browser is an engine
 like the others. -f: the program finds this file, or those of this directory; -o: a file that it writes is copied to one of ours."""
 import http.server
 import json
@@ -13,11 +14,13 @@ import tempfile
 import threading
 import time
 
-args, worker, files, wanted = sys.argv[1:], False, {}, {}
+args, worker, script, files, wanted = sys.argv[1:], False, False, {}, {}
 while args[0].startswith("-"):
     option = args.pop(0)
     if option == "-w":
         worker = True
+    elif option == "-j":
+        script = True
     elif option == "-f":
         place = args.pop(0)
         if os.path.isfile(place):
@@ -28,8 +31,13 @@ while args[0].startswith("-"):
     else:
         name, _, ours = args.pop(0).partition("=")
         wanted[name] = ours
-browser, loader, program = args[:3]
-setup = json.dumps({"args": args[3:], "files": sorted(files), "wanted": list(wanted), "environment": {"PATH": os.environ["PATH"]}})
+if script:                       # the program is its own loader
+    browser, loader, program, rest = args[0], args[1], args[1], args[2:]
+    call = "tower({"
+else:
+    browser, loader, program, rest = args[0], args[1], args[2], args[3:]
+    call = 'tower("/program.wasm", {'
+setup = json.dumps({"args": rest, "files": sorted(files), "wanted": list(wanted), "environment": {"PATH": os.environ["PATH"]}})
 
 # Runs in the page or in the worker, which know the same functions. Each piece of output is a request, one after the other.
 SCRIPT = """
@@ -39,12 +47,12 @@ SCRIPT = """
     const send = (path, body) => { last = last.then(() => fetch(path, { method: "POST", body })); return last; };
     try {
         for (const path of setup.files) files[path] = await (await fetch("/file" + path)).arrayBuffer();
-        const done = await tower("/program.wasm", { args: setup.args, files, environment: setup.environment, write: (fd, bytes) => { send("/output/" + fd, bytes); } });
+        const done = await %s args: setup.args, files, environment: setup.environment, write: (fd, bytes) => { send("/output/" + fd, bytes); } });
         for (const path of setup.wanted) if (done.files.has("/" + path)) send("/file/" + path, done.files.get("/" + path));
         send("/status", String(done.status));
     } catch (e) { send("/output/2", String(e && e.stack || e) + "\\n"); send("/status", "70"); }
 })();
-""" % setup
+""" % (setup, call)
 PAGE = "<!doctype html><title>Tower</title>" + ("<script>new Worker('/worker.js')</script>" if worker else "<script src='/tower.js'></script><script src='/script.js'></script>")
 finished, status = threading.Event(), 70
 
@@ -67,7 +75,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         made = {"/": (PAGE, "text/html"), "/script.js": (SCRIPT, "text/javascript"), "/worker.js": ("importScripts('/tower.js', '/script.js');", "text/javascript")}
         if path in made:
             return self.answer(made[path][0].encode(), made[path][1])
-        real = {"/tower.js": loader, "/program.wasm": program}.get(path) or files.get(path[5:] if path.startswith("/file/") else None)
+        debug = program[:-5] + ".debug"            # what --backtraces separate writes beside the program
+        real = {"/tower.js": loader, "/program.wasm": program, "/program.debug": debug if os.path.isfile(debug) else None}.get(path) or files.get(path[5:] if path.startswith("/file/") else None)
         if not real:
             return self.answer(b"", code=404)
         with open(real, "rb") as f:
@@ -101,7 +110,10 @@ server = Server(("127.0.0.1", 0), Handler)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 address = "http://127.0.0.1:%d/" % server.server_port
 with tempfile.TemporaryDirectory(prefix="browser.", ignore_cleanup_errors=True) as profile:
-    if "firefox" in browser:
+    if browser in ("webkit", "safari"):         # these need a driver
+        here = os.path.dirname(os.path.abspath(__file__))
+        command = ["node", os.path.join(here, "..", "gerbil", "browser.js"), browser, address]
+    elif "firefox" in browser:
         command = [browser, "--headless", "--no-remote", "--profile", profile, address]
     else:
         command = [browser, "--headless=new", "--disable-gpu", "--no-first-run", "--password-store=basic", "--disable-background-networking", "--disable-dev-shm-usage", "--user-data-dir=" + profile, address]

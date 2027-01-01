@@ -19,12 +19,14 @@ inside() {                              # command ...: run it in the copy, which
 sh "$here/own.sh" || failed=1
 
 #@ marks long
-# Old objects of all kinds, changed in all ways by several threads, in small blocks. Each collection first looks whether a mark is missing.
-for p in old records; do
-    { TOWER_GC=generational build/tower-compiler "tests/threads/$p.scm" --library lib/ -o "$tmp/$p.c" &&
+# Old objects of all kinds, changed in all ways by several threads, in small blocks; and the loops that mark a list only when they are entered.
+# Each collection first looks whether a mark is missing.
+for p in threads/old threads/records generational/lists; do
+    f=tests/$p.scm p=${p#*/}
+    { TOWER_GC=generational build/tower-compiler "$f" --library lib/ -o "$tmp/$p.c" &&
         gcc -std=gnu23 -w -O1 -DGENERATIONAL=1 -DCHECK_HEAP -DBLOCK_BYTES=65536 -Iruntime/c "$tmp/$p.c" runtime/c/*.c -o "$tmp/$p" -lm -lpthread; } &
 done; wait
-for p in old records; do for cores in 1 3 ""; do
+for p in old records lists; do for cores in 1 3 ""; do
     TOWER_CORES=$cores tests/limited-run 300 "$tmp/$p" 2 >"$tmp/out" 2>&1 || { failed=1; echo "FAILED: marks, $p, cores: ${cores:-all}"; tail -n 20 "$tmp/out"; }
 done; done
 [ $failed = 0 ] && echo "marks of the generational collector: ok"
@@ -34,7 +36,7 @@ done; done
 { inside build/tower-compiler src/main.scm --library lib/ -o "$tmp/generational.c" &&
     TOWER_GC=generational build/tower-compiler src/main.scm --library lib/ -o "$tmp/copying.c" && cmp "$tmp/generational.c" "$tmp/copying.c" &&
     inside env CFLAGS="-DCHECK_HEAP -DBLOCK_BYTES=262144" OPT=-O1 bin/tower "$tmp/generational.c" -o "$tmp/checked" &&
-    "$tmp/checked" src/main.scm --library lib/ -o "$tmp/again.c" && cmp "$tmp/again.c" build/stage1.c && echo "the compiler itself: ok"; } || failed=1
+    "$tmp/checked" --small src/main.scm --library lib/ -o "$tmp/again.c" && cmp "$tmp/again.c" build/stage1.c && echo "the compiler itself: ok"; } || failed=1
 
 #@ fuzz long
 inside python3 tests/compiler/fuzz/fuzz.py --first 0 --count 90 --batch 30 --jobs 1 --modes gc,eval
@@ -57,10 +59,34 @@ inside tests/modules/run.sh
 #@ r7rs long
 inside tests/r7rs/run.sh
 
-#@ others long
-for suite in host numbers low lib debug specialize regexp examples projects; do inside "tests/$suite/run.sh"; done
+#@ host long
+inside tests/host/run.sh
+
+#@ numbers long
+inside tests/numbers/run.sh
+
+#@ low long
+inside tests/low/run.sh
+inside tests/lib/run.sh
+
+#@ debug long
+inside tests/debug/run.sh
+
+#@ specialize long
+inside tests/specialize/run.sh
+inside tests/regexp/run.sh
+
+#@ examples long
+inside tests/examples/run.sh
+
+#@ projects long
+inside tests/projects/run.sh
+
+#@ cli long
 # Not `arguments' and `languages': they also record, replay and explore, which only the copying collector can.
 for part in $(tests/part cli; tests/part cli --long); do case $part in arguments|languages) ;; *) inside tests/part cli "$part" ;; esac; done
+
+#@ tutorial long
 inside tests/tutorial/run.py
 
 #@end

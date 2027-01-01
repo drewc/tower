@@ -1,0 +1,15 @@
+; Mutexes that several want at once, and waiting with a limit: the library changes fields of its records by their numbers, and the scheduler in C does.
+(import (scheme base) (scheme write) (srfi 18))
+(define m (make-mutex)) (define c (make-condition-variable)) (define n 0)
+(define (work) (do ((i 0 (+ i 1))) ((= i 2000)) (mutex-lock! m) (let ((x n)) (if (= 0 (modulo i 100)) (thread-yield!)) (set! n (+ x 1))) (mutex-unlock! m)))
+(define threads (map (lambda (i) (thread-start! (make-thread work))) '(1 2 3 4)))
+(for-each thread-join! threads)
+(write n) (newline)
+(mutex-lock! m)
+(define other (thread-start! (make-thread (lambda () (list (mutex-lock! m .02) (thread-join! (thread-start! (make-thread (lambda () (thread-sleep! 60)))) .02 'late))))))
+(write (thread-join! other)) (newline)
+(define waits (thread-start! (make-thread (lambda () (mutex-lock! m) (let loop () (if (not (eq? n 'ready)) (begin (mutex-unlock! m c) (mutex-lock! m) (loop)))) (mutex-unlock! m) 'signaled))))
+(mutex-unlock! m) (thread-yield!)
+(mutex-lock! m) (set! n 'ready) (condition-variable-broadcast! c) (mutex-unlock! m)
+(write (thread-join! waits)) (newline)
+(write (thread-join! (make-thread list) (seconds->time 0) (quote past))) (newline)        ; a time before the clock began

@@ -13,11 +13,13 @@ program does not use. Names starting with `%` are internal.
 | `errors.scm` | conditions, handlers, `%trap` | dynamic, output |
 | `hash.scm` | hash tables | base |
 | `numbers.scm` | numbers to and from text, `sin exp`... | base |
+| `layout.scm` | `define-layout`, how strings and symbols look in memory | macros |
+| `decimals.scm` | the shortest digits of fixnums and flonums, written into a string | layout, numbers |
 | `output.scm` | output ports, `display write print` | numbers, errors |
 | `input.scm`, `reader.scm` | input ports, `read` | output |
 | `files.scm` | files, directories, the environment, other programs | input |
 | `eval.scm` | `eval-core`; not in `all.scm` | all |
-| `low.scm` | strings in memory; `for` and `define-layout` for low-level procedures ([LOWLEVEL.md](LOWLEVEL.md)); only for the compiler | macros |
+| `low.scm` | strings in memory; `for` for low-level procedures ([LOWLEVEL.md](LOWLEVEL.md)); only for the compiler | macros, layout |
 | `exact.scm`, `integers.scm`, `digits.scm` | integers of any size and ratios, for files that start with `(exact-numbers)`: see NUMBERS.md; not in `all.scm` | all |
 | `regexp.scm` | regular expressions, for files that say `(include-library "regexp")`: see [REGEXP.md](REGEXP.md) | all |
 
@@ -105,7 +107,7 @@ procedures that search (`memq`, `assq`, `find`, `any`, ...) do not check: `(memq
     number->string (n [radix])   string->number (s [radix])
 
 - Flonums are written with the fewest digits that read back as the same number, and read with correct rounding. Always
-  with a point or an exponent: `100.0`, `1e21`, `1e-7`, `+inf.0`, `+nan.0`. A radix is
+  with a point or an exponent: `100.0`, `1.0e21`, `1.0e-7`, `+inf.0`, `+nan.0`. A radix is
   from 2 to 36, anything else is an error, and so is a flonum in another radix than 10. With `(exact-numbers)` and in R7RS
   programs that gives the exact value, `(number->string 1.5 2)` is `"#i11/10"`, which `string->number` reads.
 - `string->number` gives `#f` if `s` is not a number, and an overflow error for integers that are not fixnums.
@@ -180,6 +182,10 @@ which prints it on stderr and exits with status 70. It is a global variable, and
 Handlers, parameters and the current output are bindings `(key . value)` in the list `(%dynamic)`. Hence they are per
 thread, and right after jumps with `call/cc`.
 
+`(%dynamic-binding key)` is the innermost of these pairs with this key, or `#f`. To read a parameter does not mean to walk through the list each time: every processor has a
+table of 64 places with what it found last, by key and state (`DYNAMIC_BINDING` in runtime/c/vm.h). A state is never changed, only replaced by another, so what the table says stays
+right until a collection moves the objects, which empties it. If there are only a few bindings more than last time, the walk ends where the last one began.
+
 ## Output
 
 The port is always optional and defaults to `(current-output)`, initially `stdout`.
@@ -194,7 +200,8 @@ The port is always optional and defaults to `(current-output)`, initially `stdou
     (call-with-output-file path f)        the value of (f port); then closes the port
     (exit [status])                       flush all ports, then exit
 
-Files and `stdout` are buffered. `stdout` is flushed by each operation if it is a terminal, `stderr` always. All ports
+Files and `stdout` are buffered: 4 KB for an input file at first, up to 64 when it turns out to be large; and `read-bytevector` puts large pieces directly where they
+shall be. `stdout` is flushed by each operation if it is a terminal, `stderr` always. All ports
 that are still open are flushed when the program ends: by itself, with `exit`, or because of an error that nobody handles.
 Not if a signal ends it, or `%exit`. If an error leaves the procedure given to `call-with-output-file`, the file stays open
 until then. What one call writes stays together, also if
@@ -310,7 +317,8 @@ Green threads, spread over all cores. How they work: [RUNTIME.md](RUNTIME.md).
     (named-threads)  (thread-frames t)
 
 `wait-for-input` returns `#f` if so many seconds have passed, else `#t`: then try to read. Rarely, there is nothing
-after all, so wait again if the system says so (`EAGAIN`), as `retry` in `examples/http.scm` does.
+after all, so wait again if the system says so (`EAGAIN`), as `retry` in `examples/http.scm` does. Try first, and wait only if that fails: nothing
+asks the system again whether there is something, and if there is, the thread still lets others have a turn.
 
 An error that ends a thread is reported at once, with a backtrace, and `thread-join` raises it again. In threads made by
 `parallel` and `parallel-map` it is not reported, but only raised again: it can be handled there, and if it is not, the

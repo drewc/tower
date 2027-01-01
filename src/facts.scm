@@ -166,10 +166,17 @@
 ;; try a constant that something is compared with, as 10 if a loop ends with (= i 10), then the greatest length.
 (define ends '())                        ; such constants in this procedure
 (define (note-end! a) (if (and (pair? a) (not (memq (cadr a) ends))) (set! ends (cons (cadr a) ends))))
+;; Then the greatest remainders: in a loop with (loop (remainder (* x 16807) 2147483647)), x is not greater than 2147483646, and the product is a fixnum.
+(define remainders '())
 (define (widened old new)
   (define (next h)
-    (let ((l (if (memq (caddr old) ends) '() (filter (lambda (n) (<= h n greatest-length)) ends))))
-      (if (null? l) greatest-length (fold-left least (car l) (cdr l)))))
+    (define (reachable l) (filter (lambda (n) (<= h n greatest-length)) l))
+    (define (least-of l) (fold-left least (car l) (cdr l)))
+    (cond ((and (memq h remainders) (> (quotient h 2) (caddr old))) h)
+          ((memq (caddr old) remainders) greatest-length)
+          ((and (not (memq (caddr old) ends)) (pair? (reachable ends))) (least-of (reachable ends)))
+          ((pair? (reachable remainders)) (least-of (reachable remainders)))
+          (else greatest-length)))
   (if (not (and (pair? old) (pair? new))) new
       (let ((l (cadr new)) (h (caddr new)))
         (make-range (cond ((eq? l (cadr old)) l) ((and l (>= l 0)) 0) (else #f))
@@ -310,6 +317,7 @@
        (if (and (natural? a) (natural? b)) (range 0 (and ha hb (all-ones (greatest ha hb)))) 'fix))
       ((quotient) (if (and (natural? a) (at-least? b 1)) (range-to 0 ha a) 'fix))
       ((remainder)                       ; b is not 0
+       (if (and lb (eqv? lb hb) (> lb 1)) (if (not (memq (- lb 1) remainders)) (set! remainders (cons (- lb 1) remainders))))
        (let ((h (less-by-one hb)) (less (either-of (itself b) (all-above b))))
          (cond ((and (natural? a) (natural? b)) (make-range 0 (or (least ha h) ha h) less '()))
                ((natural? a) (range-to 0 ha a))

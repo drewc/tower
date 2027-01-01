@@ -69,7 +69,7 @@
               (walk (list-ref t 4))))))
 
 (define (annotate-live t)
-  (let ((t (annotate t))) (expand-labels! t) (pack-captured! t) t))
+  (let ((t (annotate t))) (expand-labels! t) (pack-captured! t) (place-in-frames! t) t))
 
 ;; A closure holds the variables that it has captured as long as it lives. So where two or more of them are still needed, one
 ;; word is saved in their place, the closure, and they are fetched from it again when they are used. A `pack' in a set stands for that.

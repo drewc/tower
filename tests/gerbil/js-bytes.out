@@ -1,0 +1,20 @@
+size 100 during 100 11 
+twice "true,33" 33 
+kept others-spoiled 0 length 100 
+later 5 22 44 
+others-spoiled 0 
+size 5000 during 5000 11 
+twice "true,33" 33 
+kept others-spoiled 0 length 5000 
+later 5 22 44 
+others-spoiled 0 
+size 100 during 100 11 
+twice "true,33" 33 
+kept others-spoiled 0 length 100 
+later 5 22 44 
+others-spoiled 0 
+size 5000 during 5000 11 
+twice "true,33" 33 
+kept others-spoiled 0 length 5000 
+later 5 22 44 
+others-spoiled 0 

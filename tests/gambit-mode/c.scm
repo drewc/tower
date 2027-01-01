@@ -38,3 +38,30 @@
 ;; As std/ffi asks for constants: without arguments, while the module is loaded.
 (define size (##c-code "___RESULT = ___FIX(sizeof(int));"))
 (show 8 (list size ((lambda () (##c-code "___RESULT = ___FIX(3);")))))
+;; std/ffi takes a foreign object or the bytes of a bytevector for a pointer, and asks which it has.
+(c-declare "static int is_foreign(___SCMOBJ o) { return ___HD_SUBTYPE(___SUBTYPED_HEADER(o)) == ___sFOREIGN; }")
+(define foreign-argument (c-lambda (scheme-object) int "___return(is_foreign(___arg1));"))
+(show 9 (list (foreign-argument (new-cell)) (foreign-argument (make-u8vector 2 0)) (foreign-argument (make-string 1))))
+;; A program may include Gambit's own macros, which are procedures here.
+(include "~~lib/_gambit#.scm")
+(show 10 (fx+ 1 2))
+
+;; As std/ffi/pointer writes them: a pointer type where the type goes, with the C type as text.
+(c-declare "static ___SCMOBJ release_block(void *p) { free(p); return ___FIX(___NO_ERR); }")
+(define allocate (c-lambda (size_t) (pointer "void" (void*) "release_block") "___return(calloc(1, ___arg1));"))
+(define at-address (c-lambda (unsigned-int64) (pointer "void" (void*)) "___return((void *)(unsigned long)___arg1);"))
+(define address-of (c-lambda ((pointer "void" (void*))) unsigned-int64 "___return((unsigned long)___arg1);"))
+(show 11 (list (foreign? (allocate 8)) (foreign-tags (allocate 8)) (address-of (at-address 4096))))
+;; std/ffi gives a pointer another type by setting its tags.
+(define retag (c-lambda (scheme-object scheme-object) scheme-object "___FOREIGN_TAGS_FIELD(___arg1) = ___arg2; ___return(___arg1);"))
+(define make-tags (c-lambda (scheme-object) scheme-object "___return(___EXT(___make_pair)(0, ___arg1, ___NUL));"))
+(show 12 (let ((p (allocate 8))) (list (foreign-tags (retag p (make-tags 'int*))) (foreign-tags p))))
+;; The macros for f64vectors that std/number/flonum writes: the index is a fixnum object, the value a double.
+(define floats (f64vector 1. 2. 3.))
+(define (float-ref v i) (##c-code "___RESULT = ___F64BOX(___F64VECTORREF(___ARG1, ___ARG2));" v i))
+(define (float-set! v i x) (##c-code "___F64VECTORSET(___ARG1, ___ARG2, ___F64UNBOX(___ARG3));" v i x))
+(define (double-all! v n)
+  (##c-code "___WORD k = 0; while (k < ___INT(___ARG2)) { ___F64VECTORSET(___ARG1, ___FIX(k), ___F64VECTORREF(___ARG1, ___FIX(k)) * 2); ++k; } ___RESULT = ___FIX(k);" v n))
+(show 13 (float-ref floats 2))
+(show 14 (begin (float-set! floats 0 2.5) (f64vector-ref floats 0)))
+(show 15 (list (double-all! floats 3) floats))

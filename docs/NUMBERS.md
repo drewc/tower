@@ -195,7 +195,7 @@ whatever `CFLAGS` says. The code of programs is not touched: there gcc may fuse,
 
 `tests/numbers/elementary.scm` has some thousand arguments, hard ones and random ones, with the correctly rounded results.
 `tests/numbers/elementary.py` computes them and the tables of lib/elementary.scm from integers, and the bounds that its comments state;
-`make check` compares. The program runs a second time with fused multiply-add allowed.
+`make check` compares. In `make check-long` the program runs a second time, with fused multiply-add allowed.
 
 `tests/numbers/run.sh`, part of `make check` (what takes minutes: of `make check-long`). `compare.py` asks for some 41000 results on random numbers and compares them
 with Python's integers and fractions: sizes around each threshold, values around powers of 2 and 2^60, digits like 2^60 - 1 and

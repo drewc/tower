@@ -5,6 +5,7 @@ tools/count-instructions, such as the compiler itself: 5 to 10 times slower than
     tools/count-blocks bench/fib.scm 30            compile, run with these arguments, count
     tools/count-blocks -o /tmp/tc build/stage1.c   only compile: /tmp/tc counts whenever it runs
     /tmp/tc src/main.scm --library lib/ -o /tmp/x.c
+    tools/count-blocks --whole ...                 the same, compiled as by tower --whole
 
 The last line of stderr is the number; the line before it says how many of them are in the
 program, with the library, and how many in runtime/c. With TOP=20 in its environment, the
@@ -156,6 +157,8 @@ def cc(arguments, sort):
 def main(arguments):
     if arguments[:1] in (["--cc"], ["--cc-kinds"]):
         return cc(arguments[1:], arguments[0] == "--cc-kinds")
+    whole = arguments[:1] == ["--whole"]
+    arguments = arguments[whole:]
     if not arguments or arguments[0] in ("-h", "--help") or arguments[0] == "-o" and len(arguments) != 3:
         print(__doc__)
         return 0 if arguments[:1] in (["-h"], ["--help"]) else 2
@@ -166,7 +169,7 @@ def main(arguments):
     environment = dict(os.environ, CC=f"{sys.executable} {here} {mode}", CFLAGS=os.environ.get("CFLAGS", "") + " -DCOUNT_BLOCKS=2")
 
     def compile(program, output):
-        return subprocess.run([tower, program, "-o", output], env=environment).returncode
+        return subprocess.run([tower, *["--whole"] * whole, program, "-o", output], env=environment).returncode
 
     if arguments[0] == "-o":
         return compile(arguments[2], arguments[1])

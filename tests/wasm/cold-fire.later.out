@@ -1,0 +1,7 @@
+needs: the cold part of the program is not there yet, and a procedure that JavaScript calls during a call cannot wait for it; needed by: "main:cold-one"
+handles: the cold part of the program is not there yet, and a procedure that JavaScript calls during a call cannot wait for it; needed by: "%main/lambda-6"
+fails: no such thing #<list>
+recorded: value 3000
+30
+"end"
+status 0

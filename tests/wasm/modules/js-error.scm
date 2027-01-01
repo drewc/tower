@@ -1,0 +1,5 @@
+;;; An error of a module's procedure, and one raised in it by the program's, on their way to JavaScript (../modules-js.scm)
+(import (scheme base) (scheme write) (tower host))
+(define-host (message (f (function (js) void sync))) string calls-back (js "return (() => { try { f(2); return 'no error'; } catch (e) { return e.message.replace(/ #<js address: \\d+>/, ''); } })()"))
+(show 'error-module (message (lambda (x) (error "no" x 'module))))
+(show 'error-on-base (message-of (lambda (x) (error "no" x 'module))))

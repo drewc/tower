@@ -16,7 +16,7 @@ Scheme data syntax: lists, dotted pairs, `#(vectors)`, `"strings"` (escapes
 -.5 1e10 +inf.0 -inf.0 +nan.0`), quote/quasiquote/unquote/unquote-splicing
 shorthands. Comments: `;`, `#;datum`, nested `#| |#`. `[ ]` are the same as
 `( )`. Symbols are case sensitive and end at whitespace or one of `()[]";'`.
-`|...|` symbols are not supported.
+Between bars a symbol can have any characters, `|a b|`, with the escapes of strings and `\|`; `write` puts them where they are needed. The seed interpreter does not read them.
 
 ## Data
 

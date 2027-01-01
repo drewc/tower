@@ -4,11 +4,10 @@
 # No clock: what is made again is another file, with another inode.
 here=$(cd "$(dirname "$0")" && pwd); tower=$(cd "$here/../.." && pwd)/bin/tower
 unset TOWER_CACHE TOWER_LANGUAGE
-[ "$TOWER_GC" = generational ] && modules=.tower/generational || modules=.tower      # where compiled modules are
 tmp=$(mktemp -d) || exit 1; trap 'rm -rf "$tmp"' EXIT; trap 'exit 1' HUP INT TERM
 failed=0; export OPT="${OPT--O0}"
 fail() { echo "kept.sh, $*: FAILED"; failed=1; }
-id() { ls -i "$modules/$1" 2>/dev/null | cut -d' ' -f1; }
+id() { find .tower -name "$1" -exec ls -i {} + 2>/dev/null | cut -d' ' -f1; }
 # is NAME OUTPUT kept|made: run main.scm; is this printed, and was it there already?
 is() {
     before=$(id main.run.so); out=$("$tower" run main.scm x 2>&1); after=$(id main.run.so)
@@ -47,7 +46,7 @@ is "a project that was not there" '(11 22 "u" ("x") (3 1))' made
 is "again" '(11 22 "u" ("x") (3 1))' kept
 sed -i 's/two 22/two 23/' ../../other/src/a/two.sld;      is "a library of another project" '(11 23 "u" ("x") (3 1))' made
 # In another directory, but the same file: what is absent there is absent here.
-cd "$tmp"; before=$(ls -i p/src/$modules/main.run.so)
+cd "$tmp"; before=$(find p -name main.run.so -exec ls -i {} +)
 [ "$("$tower" run p/src/main.scm)" = '(11 23 "u" () (3 1))' ] || fail "from another directory"
 # The executable: nothing is linked again.
 cd "$tmp/p/src"; "$tower" main.scm -o prog && a=$(ls -i prog) && "$tower" main.scm -o prog && [ "$a" = "$(ls -i prog)" ] && [ "$(./prog x)" = '(11 23 "u" ("x") (3 1))' ] || fail "an executable"
@@ -60,6 +59,17 @@ cat >reads.scm <<'END'
 END
 echo 1 >value; a=$("$tower" run reads.scm 2>&1); echo 2 >value; b=$("$tower" run reads.scm 2>&1)
 [ "$a $b" = "1 2" ] || fail "a macro that reads a file: $a $b"
-[ ! -e $modules/reads.run ] || fail "a macro that reads a file: kept"
+[ -z "$(find .tower -name reads.run)" ] || fail "a macro that reads a file: kept"
+# A small program, of one part, and no store: gcc makes name.run.so from the C in one step.
+(
+    unset TOWER_STORE OPT CFLAGS; mkdir small && cd small || exit 1
+    [ "$TOWER_GC" = generational ] && kept=.tower/generational || kept=.tower        # `variant' in src/run.scm
+    echo '(import (scheme base) (scheme write) (twice)) (write (twice (lambda (x) (+ x 1)) 40))' >s.scm
+    echo '(define-library (twice) (export twice) (import (scheme base)) (begin (define (twice f x) (f (f x)))))' >twice.sld
+    [ "$("$tower" run s.scm)" = 42 ] && a=$(ls -i $kept/s.run.so) && [ "$("$tower" run s.scm)" = 42 ] && [ "$a" = "$(ls -i $kept/s.run.so)" ] || fail "one part"
+    sed -i 's/40/41/' s.scm; [ "$("$tower" run s.scm)" = 43 ] || fail "one part, changed"
+    [ "$(ls -A $kept | tr '\n' ' ')" = 's.run s.run.c s.run.so ' ] || fail "one part, but there is $(ls -A $kept)"
+    [ $failed = 0 ]
+) || failed=1
 [ $failed = 0 ] && echo "programs that are kept: ok"
 exit $failed

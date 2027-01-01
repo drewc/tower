@@ -9,7 +9,7 @@ b: 11 ((1 2)) (1 2) one; compiled: b main
 an included text, after a semicolon: 11 ((1 2)) (1 2) one ; more; compiled: main t
 an included text: 11 ((1 2)) (1 2) two; compiled: main t
 other options: 11 ((1 2)) (1 2) two; compiled: a b c main t
-the first options: 11 ((1 2)) (1 2) two; compiled: a b c main t
+the first options: 11 ((1 2)) (1 2) two; compiled:
 a file has disappeared: 11 ((1 2)) (1 2) two; compiled:
 a damaged interface: 11 ((1 2)) (1 2) two; compiled: b c main
 another file: b ((1 2)) (1 2) two; compiled: b main

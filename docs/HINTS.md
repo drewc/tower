@@ -36,6 +36,7 @@ A procedure that a library exports and that was compiled with `(not safe)` is as
 |---|---|
 | `(safe)`, `(not safe)` | see below; safe at the start |
 | `(fixnum)`, `(flonum)`, `(generic)`, `(fixnum + -)` ... | which arithmetic: for all operations or only these |
+| `(any-order)`, `(any-order +)`, `(any-order *)`, `(not any-order)` | sums and products of flonums here may be computed in any order: see below |
 | `(inline)`, `(not inline)` | may the procedures *defined* in this scope be inlined? A local procedure that is only called in one place becomes a part of it all the same |
 | `(inlining-limit n)` | in percent, as in Gambit; 370 is our usual measure, 0 inlines nothing but what is free |
 | `(interrupts-enabled)`, `(not interrupts-enabled)` | may other threads get in? See below; they may at the start |
@@ -77,6 +78,25 @@ What stays, because without it the *system* breaks, or because it costs nothing:
 They change `+ - * = < > <= >= abs min max square zero? positive? negative?`; `(fixnum)` also `quotient remainder modulo`, `floor-` and `truncate-quotient` and `-remainder`, `even? odd?`, bitwise operations;
 `(flonum)` also `/ sqrt floor ceiling truncate round exp log sin cos tan asin acos atan expt`, and the result of `inexact`. An exact constant in the scope of `(flonum)` is converted. The square root of a negative flonum is a nan there, not a complex number.
 `(fixnum)` at the top of a file is wrong as soon as one `+` in it adds flonums; name the operations, or use inner scopes.
+
+### (any-order)
+
+The sum of flonums depends on the order, so a loop that adds one element after the other has to do just that, one at a time. If the last digits do not matter, say so:
+
+    (define (dot x y)
+      (declare (any-order))
+      (do ((i 0 (+ i 1)) (s 0.0 (+ s (* (f64vector-ref x i) (f64vector-ref y i)))))
+          ((= i (f64vector-length x)) s)))
+
+Then a counted loop (src/counted.scm) computes 16 sums side by side, with the vector instructions of the processor, and adds them at the end: three times as fast for the dot product of vectors of 1000 elements (24 ms, not 75, for 100000 of them). Nothing else changes: this is no `(not safe)`,
+all tests are made, and fixnums and exact numbers are computed as always. It has an effect only if all that the loop computes from one round to the next are such sums and products, and variables that grow by the same in each round;
+if the program looks at a partial sum, or stores something, the order is kept. Declared or not, the same program gives the same result on all processors.
+`sum` of `(tower vectors)`, [VECTORS.md](VECTORS.md), has this declaration inside.
+
+### (inlining-limit n) before a procedure that takes a procedure
+
+`(declare (inlining-limit 1000))` before `(define (merge-sort v less?) ...)`: each call with a known procedure, as in `(merge-sort v by-x)`, gets a version of its own, in which `by-x` is part of the loop. Like a template of C++, and as large.
+The declaration is about procedures *defined* in its scope, so it stands before the definition and not inside.
 
 ## Promises
 

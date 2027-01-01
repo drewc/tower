@@ -1,0 +1,16 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>To do</title>
+<body>
+<h1>A web app in Gerbil</h1>
+<todo-counter></todo-counter>
+<todo-list></todo-list>
+<script>
+// What shell.js of the app does
+const sheet = new CSSStyleSheet();
+sheet.replaceSync(":host { display: block; margin: 1rem 0; } li { margin: 0.25rem 0; }");
+globalThis.gerbilDoc = { sheets: [sheet] };
+localStorage.clear();
+</script>
+<script src="/tower.js"></script>
+<script src="/drive.js"></script>

@@ -17,9 +17,13 @@ count=0
 
 mkdir -p "$build"
 flags="-std=gnu11 -Wall -Wextra -Werror"
-${CC:-gcc} $flags -O2 -o "$build/seed" "$root/seed/seed.c" -lm || exit 1
-${CC:-gcc} $flags -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
-    -o "$build/seed-asan" "$root/seed/seed.c" -lm || exit 1
+made=$({ echo "${CC:-gcc} $flags"; ${CC:-gcc} -v; cat "$root/seed/seed.c" "$0"; } 2>&1 | sha256sum)
+if [ "$made" != "$(cat "$build/made" 2>/dev/null)" ]; then      # neither the seed nor gcc is what it was last time
+    rm -f "$build/made"
+    ${CC:-gcc} $flags -O2 -o "$build/seed" "$root/seed/seed.c" -lm || exit 1
+    ${CC:-gcc} $flags -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -o "$build/seed-asan" "$root/seed/seed.c" -lm || exit 1
+    echo "$made" >"$build/made"
+fi
 
 # check label expected-file actual-file
 check() {

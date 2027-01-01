@@ -18,8 +18,9 @@
   kinds                                  ; ((fixnum or flonum or generic . operations or #t for all) ...), latest first
   inline?
   limit                                  ; of (inlining-limit n), or #f
-  quiet?)                                ; (not interrupts-enabled)
-(define nothing-declared (make-declarations #t '() #t #f #f))
+  quiet?                                 ; (not interrupts-enabled)
+  any-order)                             ; may sums and products of flonums be computed in any order? A list of + and *
+(define nothing-declared (make-declarations #t '() #t #f #f '()))
 (define declared nothing-declared)       ; here
 
 ;; Is each test to be made in spite of all declarations? So it is in the REPL, in the debugger, in what `eval' gets, in what macros
@@ -53,6 +54,7 @@
     (define inline? (declarations-inline? declared))
     (define limit (declarations-limit declared))
     (define quiet? (declarations-quiet? declared))
+    (define any-order (declarations-any-order declared))
     (define (numbers! kind operations) (set! kinds (cons (cons kind (if (null? operations) #t operations)) kinds)))
     (match d
       (('safe) (set! safe? #t))
@@ -61,6 +63,9 @@
       (('not 'inline) (set! inline? #f))
       (('interrupts-enabled) (set! quiet? #f))
       (('not 'interrupts-enabled) (set! quiet? #t))
+      (('any-order) (set! any-order '(+ *)))
+      (('any-order . (? list? l)) (if (every (lambda (op) (memq op '(+ *))) l) (set! any-order l) (unknown d)))
+      (('not 'any-order) (set! any-order '()))
       (('inlining-limit (? fixnum? n)) (if (< n 0) (unknown d) (set! limit n)))
       (((? symbol? name) . (? list? rest))
        (cond ((and (memq name '(fixnum flonum)) (every symbol? rest)) (numbers! name rest))
@@ -69,7 +74,7 @@
              ((and (eq? name 'not) (= (length rest) 1) (memq (car rest) declarations-without-effect)))
              (else (unknown d))))
       (_ (unknown d)))
-    (set! declared (make-declarations safe? kinds inline? limit quiet?)))
+    (set! declared (make-declarations safe? kinds inline? limit quiet? any-order)))
   (for-each change! l))
 (define (warn-of-declaration d) (void))  ; see src/compile.scm
 
@@ -84,11 +89,21 @@
 ;; else; or #f. compute: (compute name argument ...) calls such a procedure without looking at declarations.
 (define (declared-operation name args compute)
   (if (eq? declared nothing-declared) #f
-      (or (case (declared-kind name)
+      (or (in-any-order name args compute)
+          (case (declared-kind name)
             ((fixnum) (fixnum-operation name args))
             ((flonum) (flonum-operation name args compute))
             (else #f))
           (and (unsafe?) (unchecked-operation name args)))))
+
+;; (+ a b c), as (+ (+ a b) c), where each sum has the mark that it may be regrouped with others: for loops, see src/counted.scm.
+(define (in-any-order name args compute)
+  (define here declared)
+  (define (binary a b)
+    (%prim '%any-order
+      (with-declarations (make-declarations (declarations-safe? here) (declarations-kinds here) (declarations-inline? here) (declarations-limit here) (declarations-quiet? here) (declarations-any-order here))
+        (lambda () (or (declared-operation name (list a b) compute) (compute name a b) (%prim name a b))))))
+  (and (memq (if (eq? name '-) '+ name) (declarations-any-order declared)) (>= (length args) 2) (from-left binary args)))
 
 (define (%prim . l) (cons 'prim l))
 (define (of-constant? test x) (and (constant? x) (test (cadr x))))

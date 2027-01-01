@@ -21,12 +21,13 @@
   sets          ; number of assignments      (count pass)
   value         ; what it is bound to, or a replacement; varies by pass
   info          ; for the pass or back end currently running
+  mentioned?    ; for the back end: does the code that it has just written use it?
   type)         ; types.scm
 
 (define var-counter 0)
 (define (new-var name)
   (set! var-counter (+ var-counter 1))
-  (make-var (without-number name) var-counter 0 0 #f #f #f))
+  (make-var (without-number name) var-counter 0 0 #f #f #f #f))
 (define (copy-var x) (new-var (var-name x)))
 (define (constant? x) (and (pair? x) (eq? (car x) 'quote)))
 
@@ -41,6 +42,7 @@
 
 ;; Line of each pair of the top-level form being compiled: ((pair . line) ...)
 (define source-lines '())
+(define mapped-path (lambda (path) path)) ; what it is called in what we write out: src/modules.scm, which programs that evaluate do not have
 (define source-file "")
 
 ;; The form being expanded, and those around it, innermost first. If a macro has made
@@ -199,7 +201,7 @@
 (define (mark-call x line outer e)
   (cond ((or (not (pair? e)) (string-prefix? "lib/" source-file)) e)
         ((unchecked? e) (list 'begin (cadr e) (mark-call x line outer (caddr e))))
-        ((eq? (car e) 'call) (list 'begin (list 'prim '%line (list 'quote (string-append source-file ":" (number->string line)))) e))
+        ((eq? (car e) 'call) (list 'begin (list 'prim '%line (list 'quote (string-append (mapped-path source-file) ":" (number->string line)))) e))
         (else e)))
 (define (marked-call? x)
   (and (pair? x) (eq? (car x) 'begin) (pair? (cadr x)) (eq? (car (cadr x)) 'prim) (eq? (cadr (cadr x)) '%line)))
@@ -556,7 +558,7 @@
                       (map (lambda (v i) (list v (if (< i n) (list 'prim 'car (tail i)) (tail i)))) params (iota (length params)))
                       (list-ref c 4)))
             otherwise)))
-  (define takes-all? (let ((c (car clauses))) (and (cadddr c) (null? (cdr (caddr c))))))
+  (define takes-all? (and (pair? clauses) (let ((c (car clauses))) (and (cadddr c) (null? (cdr (caddr c)))))))
   (if takes-all? (car clauses)           ; so what the constant has cannot be taken for the parameters of one procedure
       (list 'lambda #f (list l) #t
             (fold-right clause
@@ -585,6 +587,8 @@
     (_ #f)))
 ;; Are its clauses procedures of their own? `split-clauses' says so in the description: a clause that only calls something
 ;; looks the same, but what it calls has other operands.
+;; What each clause in the body takes, in this order. Clauses that `computed-clauses' has added are not in the description for people.
+(define (clause-lists d) (if (= (vector-length d) 6) (vector-ref d 5) (vector-ref d 1)))
 (define (split-body? body) (let ((d (case-description body))) (and d (eq? (vector-ref d 4) 'split))))
 (define (with-name name e)               ; a nameless lambda
   (let ((d (case-description (list-ref e 4)))) (if d (vector-set! d 0 name)))
@@ -594,6 +598,9 @@
 ;; the last argument if it has a rest parameter. So calls with a known number of arguments go there, or it gets inlined:
 ;; see `call-of-clause' in optimize.scm. What the variable `name' has is still the whole procedure, which calls the others. Is
 ;; there another definition of the variable, its clauses stay where they are, since both values may be in use.
+;;
+;; A procedure with a rest parameter gets clauses, too, or more of them, for the numbers of arguments where we can do without the list: `clauses-for' in
+;; clauses.scm. So (define (add a . l) (if (null? l) a (apply add (+ a (car l)) (cdr l)))) has the clauses (a), (a b) and so on, which call each other.
 (define (split-clauses items)            ; of a whole program, module or library, not of each file it includes
   (if open-calls? items (split-all items)))
 ;; Another vector: copies of the code share the first one, and the REPL compiles its definitions more than once.
@@ -601,6 +608,7 @@
 (define (split-all items)
   (let ((taken (make-table)))
     (define (split-before? i) (match i (('define _ (? lambda-form? e)) (split? e)) (_ #f)))
+    (define own-apply? (any (lambda (i) (match i (('define 'apply _) #t) (('set-global! 'apply _) #t) (_ #f))) items))
     (define (split name e)
       (let ((new '()))
         (define (clause x i)
@@ -619,18 +627,59 @@
     (for-each (lambda (i) (if (split-before? i) (table-set! taken (cadr i) #t))) items)      ; by `include-library!'
     (append-map (lambda (i)
                   (match i
-                    (('define name ('lambda _ _ '#t body _))
-                     (if (or (not (case-description body)) (table-has? taken name)) (list i)
-                         (begin (table-set! taken name #t) (split name (caddr i)))))
+                    (('define name ('lambda _ _ '#t _ _))
+                     (let ((e (if (or own-apply? (split? (caddr i))) (caddr i) (computed-clauses (caddr i)))))
+                       (if (or (not (case-description (list-ref e 4))) (table-has? taken name)) (list i)
+                           (begin (table-set! taken name #t) (split name e)))))
                     (_ (list i))))
                 items)))
+
+;; A lambda with a rest parameter -> one with a clause for each number of arguments where the list is not needed; or the same, if there is none.
+(define (computed-clauses e)
+  (define d (case-description (list-ref e 4)))
+  (define (lambda-of vars rest? body) (list 'lambda #f vars rest? body (list-ref e 5)))
+  (define (improper? p) (if (pair? p) (improper? (cdr p)) (not (null? p))))
+  (define clauses                        ; as lambdas
+    (if (not d) (list e)
+        (let loop ((x (list-ref e 4)) (l (vector-ref d 1)))
+          (match x
+            (('if _ clause otherwise)
+             (cons (match clause
+                     (('let bindings body) (lambda-of (map car bindings) (improper? (car l)) body))
+                     (('begin body) (lambda-of '() #f body)))
+                   (loop otherwise (cdr l))))
+            (_ '())))))
+  (define (more c)
+    (count! c)                           ; which variables are assigned?
+    (set! clauses-early? #t)
+    (let ((l (if (cadddr c) (clauses-for (caddr c) (list-ref c 4)) '())))
+      (set! clauses-early? #f)
+      (for-each forget-renaming! (caddr c)) (forget-renaming! (list-ref c 4))
+      (if (not (any (lambda (x) (and (not (cadr x)) (>= (length (car x)) (length (caddr c))))) l)) (list c)      ; without an argument for it, a list costs nothing
+          (filter (lambda (new) (or (eq? (list-ref new 4) (list-ref c 4)) (not (any (lambda (old) (same-number? old new)) clauses))))      ; there is one already
+                  (map (lambda (x) (lambda-of (car x) (cadr x) (caddr x))) l)))))
+  (define (same-number? a b) (and (not (cadddr a)) (not (cadddr b)) (= (length (caddr a)) (length (caddr b)))))
+  (let ((all (append-map more clauses)))
+    (if (= (length all) (length clauses)) e
+        (let* ((new (case-procedure all (cons #f #f))) (body (list-ref new 4)) (its (case-description body)))
+          ;; for people: as it was
+          (vector-set! its 0 (cadr e))
+          (vector-set! its 1 (if d (vector-ref d 1) (parameter-names (caddr e) #t)))
+          (vector-set! its 3 (if d (vector-ref d 3) (car (list-ref e 5))))
+          (list 'lambda (cadr e) (caddr new) #t
+                (with-lists body (list->vector (append (vector->list its) (list (map (lambda (c) (parameter-names (caddr c) (cadddr c))) all)))))
+                (list-ref e 5))))))
+(define (with-lists body d)              ; with this description
+  (match body
+    (('if test clause otherwise) (list 'if test clause (with-lists otherwise d)))
+    (('call trap kind _ . l) (cons* 'call trap kind (list 'quote d) l))))
 
 ;; "file:line" of a (lambda ...) form, or #f. For one made by `define`, the reader
 ;; knows nothing: then it is the position of the first part it does know.
 (define (source-position source)
   (let ((at (or (any (lambda (x) (and (pair? x) (assq x source-lines))) (cons source (cddr source)))
                 (and (pair? source-lines) (last source-lines)))))  ; made by a macro: where the form is
-    (and at (string-append source-file ":" (number->string (cdr at))))))
+    (and at (string-append (mapped-path source-file) ":" (number->string (cdr at))))))
 
 ;; Name a lambda after the variable it is bound to: for people reading
 ;; backtraces and generated code.

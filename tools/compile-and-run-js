@@ -1,0 +1,20 @@
+#!/bin/sh
+# Compile a program for JavaScript and run it in node, as tools/compile-and-run does for C:
+#
+#     tests/lib/run.sh tools/compile-and-run-js
+#
+# Exit status 99 means that compilation failed.
+export TOWER_LANGUAGE=core
+root=$(cd "$(dirname "$0")/.." && pwd)
+program=$1; shift
+source=$(cd "$(dirname "$program")" && pwd)/$(basename "$program") || exit 99
+compiled=$root/build/programs-js/$(echo "${source#"$root"/}" | tr / -).js
+mkdir -p "$root/build/programs-js"
+if [ ! -f "$compiled" ] || [ -n "$(find "$(dirname "$source")"/*.scm "$root"/lib/*.scm "$root"/runtime/js \
+        "$root"/build/tower-compiler -newer "$compiled" -print | head -n 1)" ]; then
+    new=$(mktemp "$compiled.XXXXXX") || exit 99
+    "$root/build/tower-compiler" "$source" --library "$root/lib/" --js -o "$new" 2>"$new.log" || { cat "$new.log" >&2; rm -f "$new" "$new.log"; exit 99; }
+    rm "$new.log"
+    mv "$new" "$compiled"
+fi
+exec node "$compiled" "$@"

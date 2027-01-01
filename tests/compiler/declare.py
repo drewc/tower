@@ -65,7 +65,7 @@ CORE = [
      (define (half n) (quotient n 2)) (define (mask n) (bitwise-and n 255))''', {'total': [], 'area': [], 'half': [], 'mask': []}),
     ('bytes', '(declare (not safe)) (define (get s i) (byte-ref s i)) (define (put s i x) (byte-set! s i x))', {'get': [], 'put': []}),
     ('a record', '''(define-record point x y) (declare (not safe)) (define-record place x y)
-     (define (safe p) (point-x p)) (define (unsafe p) (place-x p))''', {'safe': ['IS_RECORD'], 'unsafe': []}),
+     (define some (list (make-point 1 2) (make-place 1 2))) (define (safe p) (point-x p)) (define (unsafe p) (place-x p))''', {'safe': ['IS_RECORD'], 'unsafe': []}),
     ('its own', '(define (declare x) (car x)) (define (f x) (declare x)) (define (assume x) (cdr x)) (define (g x) (assume x))', {'f': C, 'g': C}),
 ]
 R7RS = [
@@ -76,7 +76,7 @@ R7RS = [
      {'get': [], 'put': [], 'letter': ['IS_STRING'], 'same': [], 'third': []}),
     ('a record', '''(define-record-type point (make-point x y) point? (x point-x) (y point-y set-y!))
      (declare (not safe)) (define-record-type place (make-place x y) place? (x place-x) (y place-y place-y!))
-     (define (safe p) (point-x p)) (define (unsafe p) (place-x p))''', {'safe': ['IS_RECORD'], 'unsafe': []}),
+     (define some (list (make-point 1 2) (make-place 1 2))) (define (safe p) (point-x p)) (define (unsafe p) (place-x p))''', {'safe': ['IS_RECORD'], 'unsafe': []}),
     ('a library is safe', '''(define (f x) (car x))''', {'f': C, 'in_library': C, 'fast_in_library': []}),
     ('its own', '(define (declare x) (car x)) (define (f x) (declare x)) (define (assume x) (cdr x)) (define (g x) (assume x))', {'f': C, 'g': C}),
 ]

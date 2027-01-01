@@ -1,0 +1,36 @@
+;; js-import of modules of the app, and import-js. imports.out has what this prints.
+(import :std/js ./say)
+(export)
+(extern namespace: #f scheme)
+(import-js (default: d a count) "./plain.js")
+(import-js whole "./plain.js")
+(import-js "./side.js")
+(import-js (default: word) "./word.js")     ; pages/one.ss has another ./word.js
+(import-js (report) "./uses.js")            ; a file that imports modules
+
+(say "main" word d a (js-get whole 'a) (js "@1@()" count) (js "globalThis.side"))
+(def (failure thunk)
+  (with-catch (lambda (e) (let (s (with-output-to-string (lambda () (display-exception e (current-output-port)))))
+                            (cond ((string-search s "boom") 'boom)
+                                  ((string-search s "no module app/pages/none in this program") 'no-such-module) (else s))))
+    thunk))
+(def (string-search s part)
+  (let ((n (string-length s)) (k (string-length part)))
+    (let loop ((i 0)) (and (<= (+ i k) n) (or (string=? (substring s i (+ i k)) part) (loop (+ i 1)))))))
+
+(say "before")
+(js-import "./pages/one.ss")
+(say "after")
+(js-import "./pages/one.ss")
+(js-import "./pages/two.ss")
+(say "again")
+(say "bad" (failure (lambda () (js-import "./pages/bad.ss") 'loaded)))
+(say "bad" (failure (lambda () (js-import "./pages/bad.ss") 'loaded)))
+(js-import "./say.ss")
+(say "linked from the start")
+(say "none" (failure (lambda () (js-import "./pages/none.ss") 'loaded)))
+(say (js "@1@" (js "Promise.resolve('a promise is waited for')")))
+(say "uses" (js "@1@()" report))
+(say (js "import('./pages/four.ss').then(() => 'single quotes')"))
+(js-import "../imports-other/words.ss")     ; in another folder, and it has run
+(say "done")

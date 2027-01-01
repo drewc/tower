@@ -452,7 +452,7 @@ static struct look look(int returning)
             word code = CODE((segment)(uintptr_t)p[1]);
             l.code = find_code(code);
             l.value = p + 4;
-            l.base = stack_depth(p + 4 + UNFIX(p[2]), end);
+            l.base = stack_depth(p + restart_words(p, end), end);
             /* In the table, the entry point of a procedure comes right after a row without variables. */
             l.entry = l.code && l.code[-1].saved == FALSE && l.code[-1].info == l.code->info;
         }
@@ -1060,7 +1060,7 @@ SEGMENT(rt_replay)
         const struct code_info *c;
         follow_underflow(&p, &end);
         word *value = p + 1;
-        if (*p == CODE(rt_restart)) c = find_code(CODE((segment)(uintptr_t)p[1])), value = p + 4, p += 4 + UNFIX(p[2]);
+        if (*p == CODE(rt_restart)) c = find_code(CODE((segment)(uintptr_t)p[1])), value = p + 4, p += restart_words(p, end);
         else c = find_code(*p), p += 1 + (c ? list_length(c->saved) : 0);
         request = (struct request){ .kind = LOCAL, .stop = start, .begin = start, .origin = start, .after = -1, .first = -1,
                                     .name = a3, .info = described(c), .base = stack_depth(p, end) };

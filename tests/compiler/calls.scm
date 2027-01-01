@@ -104,6 +104,14 @@
 (check 'pairs (pairs (get 28) (* 200 turns)) 0)
 (define (doubles f n) (let loop ((i 0) (x 0.5)) (if (= i n) x (loop (+ i 1) (* 1.5 (f (+ x 1e300)))))))
 (check 'doubles (doubles (lambda (x) (- x 1e300)) 10) 0.0)
+;; A return has a copy of the loop, and one of what follows it, which needs much space itself: only with -DCHECK_HEAP one can see whether somebody has asked for it.
+(define-macro (vector-of n x) `(vector ,@(map (lambda (i) x) (iota n))))
+(define (crowded f n x)
+  (let ((last (let loop ((i 0) (v x))
+                (let ((w (vector-of 200 v)))
+                  (if (= i n) w (let ((r (f (vector-ref w 7)))) (loop (+ i 1) (vector-ref (vector-of 9 r) 8))))))))
+    (let ((u (vector-of 1100 last))) (vector-ref (vector-ref u 1099) 199))))
+(check 'crowded (let loop ((i 0) (s 0)) (if (= i 300) s (loop (+ i 1) (+ s (crowded (get 21) 5 i))))) 46350)
 ;; More variables than any frame of usual size has
 (define-macro (many-variables n)
   (let ((names (map (lambda (i) (string->symbol (string-append "v" (number->string i)))) (iota n))))

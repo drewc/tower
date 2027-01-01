@@ -1,6 +1,6 @@
 # JavaScript as a host
 
-**Language: Tower Scheme and core.** For programs compiled to WebAssembly, which run inside a JavaScript engine. Numbers, strings, bytes, objects, promises and errors work; callbacks and `(tower js)` are still [a design](#the-design-of-the-rest).
+**Language: Tower Scheme and core.** For programs compiled to WebAssembly, which run inside a JavaScript engine. All of it works: values, objects, promises, procedures, errors, and the library `(tower js)`.
 
 Tower already has an interface to the language of its host: [HOST.md](HOST.md). A body is tagged with its target, `(c "hypot")`, and nothing else in the forms is about C. So JavaScript gets no interface of its own. It gets a tag, `js`,
 and what we know about types and errors stays true.
@@ -75,7 +75,49 @@ finds that nobody has it any more, the slot is emptied, and the `release` of the
 So there is no `async` in Scheme, and no function has a colour. A rejected promise is an error like any other. A `buffer` is copied back when the promise is settled; a thread that has been terminated by then gets nothing back. While threads
 wait and others are ready, the program lets JavaScript have a turn about every 10 ms. A promise that is never settled keeps its thread waiting, and the program running.
 
+**Procedures of ours.** A parameter `(function (T ...) R)` takes a procedure, and gives JavaScript a function; `(maybe (function ...))` takes `#f` for `null`.
+
+```scheme
+(define-host (sort3 (a int) (b int) (c int) (less (function (int int) int))) string calls-back
+  (js "[a, b, c].sort(less).join(' ')"))
+(define-host (on-click! (e element) (f (function () void))) void (js "e.addEventListener('click', f);"))
+```
+
+The same procedure gives the same function, so `removeEventListener` works. It is kept until JavaScript drops the function (`FinalizationRegistry`), or `(host-release! f)`. The types `T` and `R` are those of the table without `buffer`,
+`promise` and `function`.
+
+- **During a call**, as by `array.sort(f)`: the procedure runs at once, on top of the call. The `define-host` needs the flag `calls-back`, as for C; without it the function throws in JavaScript.
+  That is so also for a handler that the body sets off without meaning to call it, as `el.click()` or `focus()` do: a page reports the exception and goes on, and the handler has not run. Inside, no thread switch happens (`thread-yield` returns at once; output, and input that is there, are no waiting), so waiting (`sleep`,
+  a channel, a promise) is the error "would block in a synchronous call"; leaving by a continuation made outside is one, too, and so is calling a continuation that was made outside this call of the procedure. Those made inside work as anywhere. An error that is not handled inside is thrown in JavaScript; if it comes out of the call, it is raised
+  again in Scheme as it was.
+- **Later**, as by an event or a timer: a new thread runs the procedure, which may wait; JavaScript gets a promise of the result if it is not `void`, and the promise is rejected by an error.
+
+A program that has given JavaScript a procedure does not end when its last form is done, but goes on while JavaScript holds one, until `(exit)`. (In node, when nothing can call anymore, it ends then.) Only after the last form: if nothing is left to happen while the program itself still waits (for a mutex, a channel, a thread), the error is "the program waits for JavaScript, which has nothing left to do" and the status 70, not 0.
+
+**At once: `(function (T ...) R sync)`.** An event handler that calls `preventDefault`, a getter, a comparator that is kept, the render function of a framework: they are called when the program is not in a call, and the caller cannot
+take a promise. With `sync` after the result type, the function answers at once then, too:
+
+```scheme
+(define-host (on-submit! (e element) (f (function (element) void sync))) void (js "e.addEventListener('submit', f);"))
+(on-submit! form (lambda (event) (prevent-default! event)))
+```
+
+When JavaScript has its turn, the program has saved its threads and returned, so nothing of ours is on the stack: the loader enters it, and the procedure runs in a thread of its own, with the parameters of the program. The rules are those of a call:
+no other thread runs, threads that it makes or wakes run at the next turn, an error that it does not handle is thrown in JavaScript, and waiting is an error, "would block in a synchronous call", also for a mutex that a waiting thread holds.
+Output and files that are ready are no waiting. It may call bodies with `calls-back`, which may call back. During a call, a `sync` function is as any other: a body without `calls-back` cannot call it. After the end of the program it throws.
+Without `sync` nothing changes. The two are different functions, also for one procedure. For C, where a callback is always at once, `sync` says nothing.
+
 **Errors.** An exception is an error in Scheme at the place of the call, with the procedure's name and the message: `boom: bang`. `(js-error-object e)`, of `(tower host)`, is what was thrown, a `js` object. A result of the wrong type is an error, too.
+
+**Many texts of one shape.** `(define-host-constant n (js-function (x ...)) (js "..."))` writes the body as a function of these names into
+a table `tower$texts` of `prog.js`, and `n` is its number there. One `define-host` then runs them all, and each text costs nothing in
+`prog.wasm`. The same text is one function.
+
+```scheme
+(define-host-constant greet (js-function (name)) (js "console.log('hello ' + name)"))
+(define-host (run1 (n int) (name string)) void (js "tower$texts[n](name);"))
+(run1 greet "you")
+```
 
 **Two files.** The compiler writes the bodies as ordinary functions into `prog.js`, next to `prog.wasm`; no `new Function`, which many pages forbid (Content-Security-Policy). `prog.wasm` imports them with the types of their parameters, from a module
 whose name holds a hash of `prog.js`, so two files that do not belong together are refused at once. A program without `js` bodies writes no `.js`, imports nothing new, and still runs where there is no JavaScript. In node, deno and gjs the loader
@@ -86,15 +128,14 @@ import * as js from "./prog.js";
 const { status } = await tower("prog.wasm", { js });
 ```
 
-## The design of the rest
+The option `js` may be a promise, and then the two files are fetched at once instead of one after the other: `tower("prog.wasm", { js: import("./prog.js") })`.
+A page can ask for them sooner still, before `tower.js` has come: `<link rel=preload href=prog.wasm as=fetch crossorigin>` and `<link rel=modulepreload href=prog.js>`.
+The server must say `application/wasm`, else the program is compiled only when all of it is there, and it should compress the file: most of the time to the start of a
+large program is its transfer.
 
-A design of 29 December 2026.
+## `(tower js)`
 
-```scheme
-(define-host (on-click! (e element) (f (function () void))) void (js "e.addEventListener('click', f);"))
-```
-
-**A second layer**, `(tower js)`, is a library for code that is known only at run time, a REPL, or exploring. It is written with the first.
+A second layer, written with the first: for code that is known only when the program runs, a REPL, or exploring.
 
 ```scheme
 (import (tower js))
@@ -104,30 +145,23 @@ A design of 29 December 2026.
 (js-call document "querySelector" "h1")         ; => #<js object>, or #f for null
 (define add (js-function "(a, b) => a + b"))    ; from text: the page must allow that
 (add 1 2)                                       ; => 3
+(define clicked (js-procedure (lambda (event) (display "click"))))
+(js-call button "addEventListener" "click" clicked)     ; ... and later removeEventListener with the same
+(js-await (js-call (js-global "globalThis") "fetch" "a.txt"))
 ```
 
-An interface in the style of another system (Gambit's `##inline-host-expression`, say) can be written with `js-function` as a library, too, and is no part of this.
+Values are converted by what they are, at each call:
 
-| Type | In JavaScript | |
-|:--|:--|:--|
-| `(function (T ...) T)` | a function | see *Being called* |
+| To JavaScript | From JavaScript |
+|:--|:--|
+| string, character, symbol: a string | a string |
+| exact integer: a number, or a BigInt if a number cannot hold it; another real: a number | a number, as an exact integer if it is a whole number that a number holds exactly; a BigInt, if it is a fixnum |
+| boolean; unspecified: `undefined` | a boolean; `null` and `undefined`: `#f` |
+| bytevector: a `Uint8Array`, a copy | |
+| list, vector: an array | arrays and all other objects: `js` objects |
+| procedure: a function, as `js-procedure` makes; a `js` object: itself | a function: a `js` object |
 
-## Procedures of ours that they hold
-
-A procedure that JavaScript holds is kept until it drops the function (`FinalizationRegistry`), or `host-release!`.
-
-## Being called
-
-- **During a call**, as by `array.sort(f)`: it runs at once, and may do anything but wait.
-- **Later**, as by an event: a new thread of Tower runs the procedure, and JavaScript gets a promise if the result is not `void`.
-
-## More about errors
-
-An error in a procedure of ours that JavaScript has called is thrown there.
-
-## Order
-
-1. Numbers, strings, `bytes`, `buffer`, errors (built). 2. Objects, with release (built). 3. `(promise T)` (built). 4. `function`. 5. `(tower js)`.
+A conversion costs a call into JavaScript for each value, more for each element of a list. Where the code is known, a `define-host` with types is many times faster.
 
 ## Open
 

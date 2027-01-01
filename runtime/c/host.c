@@ -248,7 +248,11 @@ void host_watch(word ports)
     for (size_t i = 0; i < sizeof signals / sizeof *signals; i++) {
         struct sigaction action = { .sa_sigaction = crashed, .sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESETHAND }, before;
         /* Leave those alone that somebody else cares about, such as a sanitizer. */
-        if (!sigaction(signals[i], NULL, &before) && before.sa_handler == SIG_DFL) sigaction(signals[i], &action, NULL);
+        if (sigaction(signals[i], NULL, &before)) continue;
+        if (before.sa_handler == SIG_DFL) sigaction(signals[i], &action, NULL);
+#ifndef GENERATIONAL
+        else if (before.sa_sigaction == written_to && segv_action.sa_handler == SIG_DFL) segv_action = action;      /* there was a collection already */
+#endif
     }
 }
 
@@ -417,7 +421,7 @@ static void host_trap(struct host_callback *c, const char *op, word value)
     OBJECT(where, KIND_VECTOR, 3);
     for (int i = 0; i < 3; i++) VECTOR_REF(where, i) = intern(text[i], strlen(text[i]), &vm);
     FRAME(0, rt_callback_end);
-    after_run(c, f__trap(sp, hp, FALSE, intern(op, strlen(op), &vm), c->word[0], where));
+    after_run(c, tower_run(f__trap, sp, hp, FALSE, intern(op, strlen(op), &vm), c->word[0], where));
     if (!c->failed) fatal("returned from %trap");
 }
 
@@ -431,7 +435,7 @@ void host_run(struct host_callback *c)
     FRAME(0, rt_callback_end);
     for (int i = REGISTER_ARGS + 1; i <= n; i++) MORE(i) = a[i];
     for (int i = c->count; i <= REGISTER_ARGS; i++) a[i] = NOTHING;
-    after_run(c, ENTRY_OF(f, n)(sp, hp, f, a[1], a[2], a[3]));
+    after_run(c, tower_run(ENTRY_OF(f, n), sp, hp, f, a[1], a[2], a[3]));
 }
 
 /*
@@ -507,7 +511,7 @@ static void switch_stack(struct c_stack *from, struct c_stack *to)
 static void run_new_stack(void)
 {
     arrive(NULL);
-    rt_schedule(vm.sp, vm.hp, FALSE, FALSE, FALSE, FALSE);
+    tower_run(rt_schedule, vm.sp, vm.hp, FALSE, FALSE, FALSE, FALSE);
 }
 
 /* The description of a new stack is at its top. Below everything, a page that cannot be used. */

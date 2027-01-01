@@ -34,7 +34,7 @@ def our_format(x):
     elif 0 < point <= 21:
         text = s + "0" * (point - len(s)) + ".0" if len(s) <= point else s[:point] + "." + s[point:]
     elif -6 < point <= 0: text = "0." + "0" * -point + s
-    else: text = s[0] + ("." + s[1:] if len(s) > 1 else "") + "e%d" % (point - 1)
+    else: text = s[0] + "." + (s[1:] or "0") + "e%d" % (point - 1)
     return ("-" if sign else "") + text
 
 def random_double():

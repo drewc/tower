@@ -50,7 +50,8 @@ with tempfile.TemporaryDirectory() as directory:
     for compiler, start, programs in (('tower-compiler', '', CORE), ('tower-r7rs', '(import (scheme base) (scheme write))\n', R7RS)):
         source = directory + '/' + compiler
         with open(source + '.scm', 'w') as f:
-            f.write(start + '\n'.join(text for _, text, _ in programs) + '\n(write (list ' + ' '.join(name for name, *_ in programs) + '))\n')
+            # 1.5, as a program without flonums needs fewer tests: docs/TYPES.md, "Kinds that nobody makes".
+            f.write(start + '\n'.join(text for _, text, _ in programs) + '\n(write (list 1.5 ' + ' '.join(name for name, *_ in programs) + '))\n')
         subprocess.run([f'{ROOT}/build/{compiler}', source + '.scm', '--library', ROOT + '/lib/', '-o', source + '.c'], check=True, timeout=300)
         with open(source + '.c') as f:
             c = f.read()

@@ -97,4 +97,12 @@
 (check (with-output-to-string (lambda () (display "a") (print 'b "c") (write "d"))) "abc\n\"d\"")
 (check (let ((port (open-output-string))) (try (lambda () (with-output-to port (lambda () (display "in") (car 5)))) list) (get-output-string port)) "in")
 
+;; A procedure whose rest parameter the compiler does without, for some numbers of arguments
+(define (add a . l) (if (null? l) a (apply add (+ a (car l)) (cdr l))))
+(define mixed (case-lambda ((a b) (list 'two a b)) ((a) (list 'one a)) ((a . l) (apply mixed l))))
+;; Messages speak of the procedure as it was written
+(check (number? (string-search (try (lambda () (apply add '())) condition->string) "takes at least 1 argument (a . l), got 0")) #t)
+(check (procedure-parameters add) '(a . l))
+(check (procedure-parameters mixed) '((a b) (a) (a . l)))
+
 (finish)

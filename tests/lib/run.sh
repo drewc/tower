@@ -74,6 +74,7 @@ fi
 
 job run test-macros
 job run test-case-lambda
+job run test-dynamic
 job run test-clauses
 job run test-base
 job run test-hash
@@ -82,6 +83,7 @@ mkdir "$tmp/io"
 job run test-io "$tmp/io"
 job run test-files "$tmp/io"
 job run test-eval
+job run test-flonums
 job run test-numbers $numbers_file
 job run fuzz-reader $fuzz 1
 job ending normally 0 "some output" ""

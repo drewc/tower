@@ -1,4 +1,5 @@
 /* Included by tools/count-checks after vm.h: the same macros, but each test that the generated code makes is counted. */
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -226,10 +227,17 @@ static bool check_overflow(struct check_site *s, word *sp, bool overflow, word r
 #undef JUMP1
 #undef JUMP2
 #undef JUMP3
+#ifdef TOWER_TRAMPOLINE
+#define JUMP0(f, S)           do { check_pushed = 0; return tower_jump((void *)(f), sp, hp, (S), NOTHING, NOTHING, NOTHING); } while (0)
+#define JUMP1(f, S, a)        do { check_pushed = 0; word j1_ = (a); return tower_jump((void *)(f), sp, hp, (S), j1_, NOTHING, NOTHING); } while (0)
+#define JUMP2(f, S, a, b)     do { check_pushed = 0; word j1_ = (a), j2_ = (b); return tower_jump((void *)(f), sp, hp, (S), j1_, j2_, NOTHING); } while (0)
+#define JUMP3(f, S, a, b, c)  do { check_pushed = 0; word j1_ = (a), j2_ = (b), j3_ = (c); return tower_jump((void *)(f), sp, hp, (S), j1_, j2_, j3_); } while (0)
+#else
 #define JUMP0(f, S)           do { check_pushed = 0; GOTO f(sp, hp, S, NOTHING, NOTHING, NOTHING); } while (0)
 #define JUMP1(f, S, a)        do { check_pushed = 0; GOTO f(sp, hp, S, a, NOTHING, NOTHING); } while (0)
 #define JUMP2(f, S, a, b)     do { check_pushed = 0; GOTO f(sp, hp, S, a, b, NOTHING); } while (0)
 #define JUMP3(f, S, a, b, c)  do { check_pushed = 0; GOTO f(sp, hp, S, a, b, c); } while (0)
+#endif
 
 /* At the start of a procedure. */
 #define NEW_ACTIVATION  (check_activations[(uintptr_t)sp >> 3 & 0xFFFF] = ++check_activation)

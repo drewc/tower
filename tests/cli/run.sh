@@ -303,6 +303,15 @@ try 0 'all of it' cat end1
 tower ends7.scm -o ends7; rm -f end1; ./ends7 2>/dev/null
 try 0 'all of it' cat end1
 
+# A structure of (gambit) that nobody handles is printed with the name of its type
+program point.scm <<'PROGRAM'
+(import (scheme base) (gambit))
+(define point (##structure ##type-type 'point-1 'Point 8 #f '#(x 0 #f)))
+(raise (##structure point 1))
+PROGRAM
+try 0 '' tower --gambit point.scm -o point
+try 70 'uncaught exception: #<Point>' ./point
+
 #@ lines
 # `tower run' calls procedures of the library, which is in the compiler, by their names in C. %make-port and make-port
 # had the same but for a number, and that was another one there: the fields of new ports were wrong.
@@ -390,6 +399,12 @@ try 0 'twice.scm:3: warning: f is defined twice, before at twice.scm:1'  tower t
 try 0 3                                                                 ./twice
 try 65 'error: --strict: there are warnings'                            tower twice.scm --strict -o twice
 try 65 'twice.scm:3: warning: f is defined twice, before at twice.scm:1' tower --whole --strict twice.scm -o twice
+echo '(define-library (twice) (export f) (import (scheme base))
+  (begin (define (f) 1)
+         (define (f) 2)))' >twice.sld
+printf '(import (scheme base) (scheme write) (twice))\n(display (f))' >uses-twice.scm
+try 0 'twice.sld:3: warning: a second definition, in a library, of f'   tower uses-twice.scm -o uses-twice
+try 0 2                                                                 ./uses-twice
 # Our own library: what is no definition would be missing in all programs.
 cp -r "$root/lib" lib-with-effect; echo '(set! %operand-rules 1)' >>lib-with-effect/errors.scm
 echo 1 >nothing.scm
@@ -433,6 +448,60 @@ program recursive.scm <<'END'
 END
 try 0 '' env TOWER_MEMORY=500 tower recursive.scm -o recursive
 try 0 '14' ./recursive
+
+#@ collections
+# A collection goes through all static data, so a program with much of it collects less often; one with little, as before: 15 times here.
+program churn.scm <<'END'
+(print (let loop ((i 0) (a '())) (if (< i 5000000) (loop (+ i 1) (cons i (if (= (remainder i 100) 0) '() a))) (length a))))
+END
+try 0 '' tower churn.scm -o churn
+try 0 '100' ./churn
+case $(TOWER_STATS=1 ./churn 2>&1 >/dev/null) in
+    "collections: 1"[3-7],*) ;;
+    *) TOWER_STATS=1 ./churn; echo "FAIL: a program with little static data does not collect as often as before"; failed=$((failed + 1)) ;;
+esac
+#@ changed-constants
+# A collection looks only at the constants that have been changed. Here are some 100 pages of them. After the first collections only the ends of
+# them are read, which share their pages with something else; after a change of one, that page, too.
+{ echo "(define table '#("; i=0; while [ $i -lt 5000 ]; do echo "($i a (x . $i))"; i=$((i + 1)); done; echo "))"; cat <<'END'
+(define (churn n) (let loop ((i 0) (a '())) (if (< i n) (loop (+ i 1) (cons i (if (= (remainder i 100) 0) '() a))) (length a))))
+(churn 10000000)
+(if (pair? (command-line)) (begin (set-car! (vector-ref table 2500) (list "kept")) (churn 10000000) (print (car (vector-ref table 2500)))))
+END
+} | program constants.scm
+for gc in copying generational; do
+    try 0 '' tower --gc=$gc constants.scm -o constants
+    for changed in "" yes; do
+        try 0 '' env TOWER_CORES=1 TOWER_STATS=1 ./constants $changed
+        [ -z "$changed" ] || grep -q '^(kept)' out || { failed=$((failed + 1)); echo "FAILED: a constant that was changed, $gc"; }
+        read=$(sed -n 's/^collections: \([0-9]*\),.*; \([0-9]*\) pages of constants read$/\1 \2/p' out)
+        [ "${read% *}" -gt 10 ] && [ "${read#* }" -le $((150 + 10 * ${read% *})) ] || { failed=$((failed + 1)); echo "FAILED: constants are read again and again, $gc: $read"; }
+    done
+    try 0 '' tower --gc=$gc "$root/tests/threads/constants.scm" -o constants
+    for cores in 1 3 ''; do try 0 'ok: constants that are changed' env TOWER_CORES=$cores ./constants; done
+done
+# Somebody else takes the signal: after the next collection we do without it.
+program taken.scm <<'END'
+(host-declare (c "#include <signal.h>"))
+(define-host (take!) void (c "signal(SIGSEGV, SIG_DFL)"))
+(define-macro (constant-vector n) `(quote ,(make-vector n 0)))
+(define v (constant-vector 5000))
+(define (churn n) (let loop ((i 0) (a '())) (if (< i n) (loop (+ i 1) (cons i (if (= (remainder i 100) 0) '() a))) (length a))))
+(churn 2000000) (take!) (churn 2000000)
+(vector-set! v 2500 (list 1 2)) (churn 2000000) (print (vector-ref v 2500))
+END
+try 0 '' tower taken.scm -o taken
+try 0 '(1 2)' ./taken
+# With a mistake in C we still end as others do, and what was written gets out.
+program crash.scm <<'END'
+(define-host (crash) void (c "*(volatile int *)16 = 1"))
+(define (churn n) (let loop ((i 0) (a '())) (if (< i n) (loop (+ i 1) (cons i (if (= (remainder i 100) 0) '() a))) (length a))))
+(churn 1000000)
+(print "before")
+(crash)
+END
+try 0 '' tower crash.scm -o crash
+( ulimit -c 0; try 139 'segmentation fault' ./crash )
 
 #@ names-in-c
 # The names of procedures in C: never the same for two symbols, as others jump to them. See procedure-c-name.
@@ -506,6 +575,13 @@ END
 try 0 'assigns.scm:3: warning: set! of string-append, a procedure of the library, which may go on calling its own' tower run assigns.scm
 try 0 'mine'                                                           tower run assigns.scm
 # a variable that is only assigned: probably another one was meant
+# What the whole program shows to be a certain procedure is true, for an `if', too: here the handler that %guarded has captured.
+program raises.scm <<'END'
+(import (scheme base) (scheme write))
+(define (check-raises f) (guard (e (#t (display "raised") (newline))) (f)))
+(check-raises (lambda () (vector-ref (vector 1 2) 3)))
+END
+try 0 'raised' sh -c 'tower --whole raises.scm -o raises && ./raises'
 program only-set.scm <<'END'
 (define counter 0)
 (define (next!)
@@ -606,6 +682,13 @@ program cells.scm <<'END'
 END
 try 70 ' n = 6'      tower run cells.scm
 try 70 ' total = 42' tower run cells.scm
+# The static data of a program for Gambit, which refers to other static data: written without casts (STATIC_CELLS in vm.h), in the program
+# that is linked with the compiled library and in the whole one.
+program data.scm <<'END'
+(define l (list "a" (quote (b "c" . 1.5)) (vector 1 "d")))
+(write l)
+END
+for way in '' --whole; do try 0 '' env TOWER_LANGUAGE= tower --gambit $way data.scm -o data; try 0 '("a" (b "c" . 1.5) #(1 "d"))' ./data; done
 
 # ---- The macros of the library, also where the library is not read again
 program macros.scm <<'END'
@@ -651,18 +734,21 @@ and went on
 cannot write file: "/dev/full" (No space left on device)
 others can use it
 error: cannot write file: "/dev/full" (No space left on device)
-  0 in exit (lib/output.scm:N): code = (0), _ = #<output-port /dev/full>
+  0 in exit (lib/output.scm:N): code = 0, _ = #<output-port /dev/full>
 status 70
 END
 fi
 
 # On a terminal, one sees what a program prints when it prints it.
+# This one ends only after that: when what it prints has been seen. (At the end, all is printed anyway.)
 program slowly.scm <<'END'
 (display "name? ")
-(sleep 1000)
+(let loop () (if (not (file-exists? "seen")) (begin (sleep .05) (loop))))
 END
 if script -qec true /dev/null >/dev/null 2>&1; then
-    try 124 'name? ' script -qec "timeout 30 tower run slowly.scm" /dev/null
+    rm -f seen; timeout 60 script -qec "tower run slowly.scm" /dev/null >slowly </dev/null & slow=$!
+    while kill -0 $slow 2>/dev/null; do if grep -q '^name? ' slowly; then : >seen; fi; sleep 0.05; done
+    wait $slow && number=$((number + 1)) || { failed=$((failed + 1)); echo "FAILED: a prompt is not seen"; }
 fi
 
 #@ mistakes

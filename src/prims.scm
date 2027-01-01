@@ -60,6 +60,7 @@
     (%sum-fits? 2 bool test pure) (%difference-fits? 2 bool test pure) (%product-fits? 2 bool test pure)
     (%fx-sum-fits? 2 bool test pure) (%fx-difference-fits? 2 bool test pure) (%fx-product-fits? 2 bool test pure)
     (%index? 2 bool test pure)
+    (%vector-index? 2 bool test pure) (%bytes-index? 2 bool test pure)     ; of the right kind, and an index inside: any operands
 
     ;; Flonums
     (fixnum->flonum 1 flo fails alloc) (flonum->fixnum 1 fix fails)
@@ -68,6 +69,7 @@
     (%fl+ 2 flo pure alloc) (%fl- 2 flo pure alloc) (%fl* 2 flo pure alloc) (%fl/ 2 flo pure alloc)
     (%flonum 1 flo pure alloc)           ; UNCHECKED: a flonum, as a double
     (%promised-flonum 1 flo pure alloc)  ; the same, when the program says so: src/declare.scm
+    (%any-order 1 flo pure alloc)        ; the same: a sum or product that may be computed in any order, says the program
     (%fixnum->flonum 1 flo pure alloc) (%flsqrt 1 flo pure alloc) (%flfloor 1 flo pure alloc)
     (%fl= 2 bool test pure) (%fl< 2 bool test pure) (%fl> 2 bool test pure)
     (%fl<= 2 bool test pure) (%fl>= 2 bool test pure) (%root? 2 bool test pure)
@@ -94,7 +96,7 @@
     (f64vector? 1 bool test pure) (f64vector-length 1 fix fails) (%f64vector-length 1 fix pure)
     (f64vector-ref 2 flo fails alloc) (%f64vector-ref 2 flo fails alloc) (%f64-element 2 flo pure alloc)
     (f64vector-set! 3 none) (%f64vector-store! 3 none) (%f64vector-set! 3 none) (%set-f64-element! 3 none)      ; but for the first, of flonums
-    (symbol-value 1 any fails) (set-symbol-value! 2 none) (symbol-bound? 1 bool test fails)
+    (symbol-value 1 any fails) (set-symbol-value! 2 none) (%set-variable! 2 none) (symbol-bound? 1 bool test fails)
     (symbol-name 1 string fails) (symbol-hash 1 fix fails)
     (%record #f record pure alloc) (%record? 2 bool test pure)
     (%record-ref 2 any pure) (%record-set! 3 none)
@@ -102,23 +104,24 @@
     ;; Raw doubles in records; only src/places.scm makes the first and the last. (%record-with-flonums 'n type word ... flonum ...)
     (%record-with-flonums #f record pure alloc) (%record-ref-flonum 2 flo pure alloc) (%record-set-flonum! 3 none)
     (void 0 any pure) (eof-object 0 any pure)
-    (%dynamic 0 any fails) (%set-dynamic! 1 none)
+    (%dynamic 0 any fails) (%set-dynamic! 1 none) (%dynamic-binding 1 any fails)     ; the innermost pair with this key in (%dynamic), or #f
     (%blame! 1 none) (%note-caller! 1 none)                  ; for debuggers: see lib/eval.scm
     (%line 1 none)                       ; the call that follows is here: see src/expand.scm
     (%unchecked 0 none) (%inlining 1 none) (%uninterrupted 0 none)       ; marks: see src/declare.scm
     (%thread 0 any fails) (%set-thread! 1 none) (%record-cas! 4 bool test)
     (%record-word-cas! 4 bool test)      ; the same for the library, which knows that it is a record of a type of its own
-    (%hold! 0 none) (%let-go! 0 none)))      ; no interruptions between these: HOLD in runtime/c/vm.h
+    (%hold! 0 none) (%let-go! 0 none)        ; no interruptions between these: HOLD in runtime/c/vm.h
+    (%in-order! 0 none)))                    ; what is read after it is read after what was read or swapped before it: IN_ORDER there
 
 ;; Procedures provided by the target's runtime: (name number-of-arguments).
 (define runtime-procedures
   '((make-vector 2) (make-f64vector 2) (%make-record 2) (make-string 2) (substring 3) (%string-append 2) (%short-subtext 3) (%short-append 3) (%make-digits 1) (%new-digits 1)
     (string->symbol 1) (%interned-symbol 1) (%substring->symbol 3) (make-symbol 1) (apply 2) (call/cc 1) (%call/cc-or 2) (%exit-to 2) (%call-at 2)
-    (%suspend 1) (%schedule 0) (%poke 1) (%ready! 1) (%yield 0) (%sleep-until 2) (%cancel-sleep 1) (%wait-for-fd 4) (%cancel-wait-for-fd 2) (%core-count 0)
-    (%read 4) (%write 4) (%open 2) (%close 1) (%error-text 1) (%exit 1) (%clock 0) (%terminal? 1) (%edit-terminal 2)
+    (%suspend 1) (%schedule 0) (%poke 1) (%ready! 1) (%yield 0) (%gambit-heartbeat! 1) (%gambit-beat 0) (%sleep-until 2) (%cancel-sleep 1) (%wait-for-fd 4) (%cancel-wait-for-fd 2) (%core-count 0)
+    (%read 4) (%write 4) (%open 2) (%close 1) (%error-text 1) (%exit 1) (%clock 0) (%deadline 1) (%passed? 1) (%any-of 1) (%terminal? 1) (%edit-terminal 2)
     (%stack-frame 2) (%closure-parts 1)
     (%load-module 1) (%run-command 1) (%temporary-directory 1) (%remove-directory 1) (command-line 0) (%on-signal 2) (%replay 3)
-    (%change-files 3) (%file-status 2) (%open-directory 1) (%next-entry 1) (%real-path 1) ; for lib/files.scm
+    (%change-files 3) (%file-status 3) (%set-file-times 3) (%open-directory 1) (%next-entry 1) (%real-path 1) ; for lib/files.scm
     (%start-program 2) (%wait-for-program 1)
     (%javascript 2)                     ; for the host of WebAssembly: docs/HOST.md
     (%rank! 1)                          ; for lib/priorities.scm

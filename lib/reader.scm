@@ -145,6 +145,7 @@
            (%read-prefixed port note 1 'unquote)))
       ((34) (%read-string port))
       ((35) (%read-hash port note))
+      ((124) (%read-barred port))
       ((41) (%syntax-error port (%position port) "unexpected )"))
       ((93) (%syntax-error port (%position port) "unexpected ]"))
       (else (%read-atom port)))))
@@ -158,7 +159,6 @@
                (if (string=? token ".")
                    (%syntax-error port start "unexpected .")
                    (or (%token->number port start token 10) (string->symbol token))))
-              ((eq? b 124) (%syntax-error port start "|symbols| are not supported"))
               (else (string->symbol token)))))))
 
 (define (%token->number port start token radix)
@@ -269,6 +269,18 @@
                    (%put-substring (input-port-buffer port) pos (+ pos n) out)
                    (%advance! port n)
                    (loop)))))))))
+
+;; A symbol between bars, |a b|, with the escapes of strings and \|, as in R7RS 2.1
+(define (%read-barred port)
+  (let ((start (%position port)) (out (open-output-string)))
+    (%skip! port)
+    (let loop ()
+      (let ((b (%peek port 0)))
+        (cond ((eq? b 124) (%skip! port) (string->symbol (get-output-string out)))
+              ((eq? b -1) (%syntax-error port start "end of file in the symbol that starts here"))
+              ((not (eq? b 92)) (%skip! port) (%put-byte b out) (loop))
+              ((eq? (%peek port 1) 124) (%take port 2) (%put-byte 124 out) (loop))
+              (else (%read-escape port out) (loop)))))))
 
 ;; Backslash and what follows. \xHH; denotes a byte up to FF, since strings are
 ;; made of bytes, and the UTF-8 encoding of a character from 100 on.

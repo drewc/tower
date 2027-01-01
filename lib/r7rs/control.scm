@@ -12,7 +12,7 @@
 ;; vector #(before after dynamic-state). The list is a dynamic binding, like
 ;; handlers and parameters, but its key is #t: only_bindings in runtime/c/control.c looks for it. The state is that of the call to dynamic-wind: in
 ;; it, `before' and `after' are to be run.
-(define (%winds) (%winds-in (%dynamic)))
+(define (%winds) (let ((b (%dynamic-binding #t))) (if b (cdr b) '())))
 (define (%winds-in state) (let ((b (assq #t state))) (if b (cdr b) '())))
 
 ;; Both run whole, and `after' runs if `before' has: errors that other threads send have to wait
@@ -129,8 +129,11 @@
 
 (define %hidden-prefixes '("main:" "r7:" "exact:")) ; for the names of variables: see src/r7rs-compile.scm
 
-;; What happens to an exception that nobody handles.
+;; What happens to an exception that nobody handles. A program for Gambit may say what, with its primordial exception handler: it is asked
+;; first, once (%set-uncaught-first!, lib/errors.scm); if it returns, we report the exception ourselves.
 (define (r7:uncaught x)
+  (let ((first %uncaught-first))
+    (if first (begin (set! %uncaught-first #f) (first x))))
   (set! %uncaught (lambda (x) (%exit 70)))    ; if reporting fails too
   (let ((frames (%whole-stack x (%without-control (call/cc error-frames)))))
     (%end-with-error (lambda () (r7:report x) (show-frames frames stderr)))))

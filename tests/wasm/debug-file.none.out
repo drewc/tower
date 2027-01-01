@@ -1,0 +1,12 @@
+caught: wrong number of arguments: #<procedure> got 1 (#<procedure> 1)
+caught: car: not a pair: (5)
+caught: vector-ref: index out of range: (#(1) 9)
+caught: unbound variable: (environment1:nowhere)
+caught: my own message (a 2)
+#<procedure> #<procedure>
+error: car: not a pair: 7
+  0 in #N
+  1 in #N
+  2 in #N
+  3 in #N
+status 70

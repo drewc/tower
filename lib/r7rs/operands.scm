@@ -11,7 +11,7 @@
 ;; nothing but the code for a call that is never made. See lib/errors.scm.
 (define-macro (%texts)
   ''#("not a string" "not a character" "not a symbol" "not a boolean" "not a list" "not a pair" "not a vector" "not a bytevector"
-     "not a byte" "not a length" "not an index" "not a procedure" "not an environment" "not an error object" "there is no such part in"
+     "not a byte" "not a length" "not a version of the report that is supported" "not an index" "not a procedure" "not an environment" "not an error object" "there is no such part in"
      "so many characters do not fit at" "so many elements do not fit at" "so many bytes do not fit at"
      "not a port" "not an input port" "not an output port"
      "not an open textual input port" "not an open binary input port"
@@ -48,4 +48,4 @@
             (,end (if (and (pair? ,range) (pair? (cdr ,range))) (cadr ,range) ,size)))
        (if (and (fixnum? ,start) (fixnum? ,end) (<= 0 ,start ,end ,size))
            (begin ,@(cddr f))
-           (%trap-in ,who ,start ,end)))))
+           (begin (set! %range-size ,size) (%trap-in ,who ,start ,end))))))       ; the size: for who wants to know which of the two it was

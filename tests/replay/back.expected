@@ -2,29 +2,29 @@ shopping
 weights
 at time T
 error: cannot share 1 0
-  0 in share (tests/replay/back.scm:21): divisor = 0, x = 1
-  1 in weights (tests/replay/back.scm:14): v = #(1 1 1 1 1 1 1 1 ...), _ = 8, _ = -3, sum = 0
+  0 in share (tests/replay/back.scm:21): x = 1, divisor = 0
+  1 in weights (tests/replay/back.scm:14): v = #(1 1 1 1 1 1 1 1 ...), _ = -3, _ = 8, sum = 0
   2 in %main
 1> divisor got this value here:
 at time T
   0 in share (tests/replay/back.scm:21): x = 1, divisor = 0
-  1 in weights (tests/replay/back.scm:14): v = #(1 1 1 1 1 1 1 1 ...), _ = 8, _ = -3, sum = 0
+  1 in weights (tests/replay/back.scm:14): v = #(1 1 1 1 1 1 1 1 ...), _ = -3, _ = 8, sum = 0
   2 in %main
 1> at time T
 error: cannot share 1 0
-  0 in share (tests/replay/back.scm:21): divisor = 0, x = 1
-  1 in weights (tests/replay/back.scm:14): v = #(1 1 1 1 1 1 1 1 ...), _ = 8, _ = -3, sum = 0
+  0 in share (tests/replay/back.scm:21): x = 1, divisor = 0
+  1 in weights (tests/replay/back.scm:14): v = #(1 1 1 1 1 1 1 1 ...), _ = -3, _ = 8, sum = 0
   2 in %main
-1>   1 in weights (tests/replay/back.scm:14): v = #(1 1 1 1 1 1 1 1 ...), _ = 8, _ = -3, sum = 0
+1>   1 in weights (tests/replay/back.scm:14): v = #(1 1 1 1 1 1 1 1 ...), _ = -3, _ = 8, sum = 0
 1> i is not a variable here
 1> at time T
-  0 in busy (tests/replay/back.scm:11): i = 400000, l = (399999), n = 400000
-  1 in weights (tests/replay/back.scm:14): sum = 0, divisor = 0, v = #(1 1 1 1 1 1 1 1 ...), i = 7
+  0 in busy (tests/replay/back.scm:11): n = 400000, i = 400000, l = (399999)
+  1 in weights (tests/replay/back.scm:14): v = #(1 1 1 1 1 1 1 1 ...), i = 7, divisor = 0, sum = 0
   2 in %main
 1> at time T
 error: cannot share 1 0
-  0 in share (tests/replay/back.scm:21): divisor = 0, x = 1
-  1 in weights (tests/replay/back.scm:14): v = #(1 1 1 1 1 1 1 1 ...), _ = 8, _ = -3, sum = 0
+  0 in share (tests/replay/back.scm:21): x = 1, divisor = 0
+  1 in weights (tests/replay/back.scm:14): v = #(1 1 1 1 1 1 1 1 ...), _ = -3, _ = 8, sum = 0
   2 in %main
 1> 100
 1> (vector-ref v 8) is still 1 here; it changes right after this:
@@ -32,25 +32,24 @@ at time T
   0 in %main
 1> at time T
 error: cannot share 1 0
-  0 in share (tests/replay/back.scm:21): divisor = 0, x = 1
-  1 in weights (tests/replay/back.scm:14): v = #(1 1 1 1 1 1 1 1 ...), _ = 8, _ = -3, sum = 0
+  0 in share (tests/replay/back.scm:21): x = 1, divisor = 0
+  1 in weights (tests/replay/back.scm:14): v = #(1 1 1 1 1 1 1 1 ...), _ = -3, _ = 8, sum = 0
   2 in %main
 1> "5"
 1> (cart-total cart) is still 4 here; it changes right after this:
 at time T
-  0 in assq (lib/base.scm): l = ((plum . "5") (fig . 6)), x = plum
-  1 in add-item! (tests/replay/back.scm:6): cart = #<cart items: (pear apple) total: 4>, name = plum
-  2 in lambda (tests/replay/back.scm:27)
-  3 in %main: l = (plum)
+  0 in add-item! (tests/replay/back.scm:6): cart = #<cart items: (pear apple) total: 4>, name = plum
+  1 in lambda (tests/replay/back.scm:27)
+  2 in %main: l = (plum)
 1> at time T
-  0 in busy (tests/replay/back.scm:11): i = 0, l = (), n = 5000000
+  0 in busy (tests/replay/back.scm:11): n = 5000000, i = 0, l = ()
   1 in %main
 1> cart is not defined yet; it is right after this:
 at time T
   0 in %main
 1> at time T
 error: cannot share 1 0
-  0 in share (tests/replay/back.scm:21): divisor = 0, x = 1
-  1 in weights (tests/replay/back.scm:14): v = #(1 1 1 1 1 1 1 1 ...), _ = 8, _ = -3, sum = 0
+  0 in share (tests/replay/back.scm:21): x = 1, divisor = 0
+  1 in weights (tests/replay/back.scm:14): v = #(1 1 1 1 1 1 1 1 ...), _ = -3, _ = 8, sum = 0
   2 in %main
 1> 

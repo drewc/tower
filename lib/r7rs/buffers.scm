@@ -18,13 +18,6 @@
 (define-primitive (%quick-core (p value) (kind value) (port-type value)) value
   (if (and (eq? (%record-of-type? p port-type) #t) (eq? (port-object-quick p) kind)) (port-object-core p) #f))
 
-;; The value of a key in a dynamic state (lib/dynamic.scm), a list of pairs; or the default.
-(define-primitive (%value-in-state (key value) (state value) (default value)) value
-  (let loop ((l state))
-    (if (= (bitwise-and (value->word l) 7) 1)
-        (if (eq? (pair-object-head (pair-object-head l)) key) (pair-object-tail (pair-object-head l)) (loop (pair-object-tail l)))
-        default)))
-
 ;;; ---------------------------------------------------------------- Input
 
 ;; What is unread in `bytes', the buffer of `in'.

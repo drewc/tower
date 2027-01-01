@@ -1,0 +1,35 @@
+guard outside: caught 1
+went-on
+guard outside, wind inside: caught 2
+went-on
+guard outside, after a capture: caught 3
+went-on
+inner guard after a capture: returned 9
+done
+deep recursion in callback: returned 10
+done
+nested callbacks, exit from inner to outer: caught 5
+returned 12
+done
+continuation of the callback: returned 2
+done
+outer continuation in callback: caught a continuation cannot be called inside a callback
+went-on
+call/cc of an unknown procedure: returned 2
+done
+stored continuation of the callback: returned 3
+done
+handler that returns: returned 5
+done
+nested: of the outer callback after the inner: returned 1
+returned 6
+done
+nested: of the outer callback in the inner: caught a continuation cannot be called inside a callback
+returned 8
+done
+of an earlier callback: returned 1
+caught a continuation cannot be called inside a callback
+done
+waiting after that: woke
+after all: fine
+status 0

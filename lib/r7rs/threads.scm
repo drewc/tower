@@ -39,9 +39,13 @@
         (else (%with-binding 'failed-thread t (lambda () (r7:raise (thread-result t)))))))
 (define (r7:touch t . limit) (if (null? limit) (r7:thread-join t) (apply r7:thread-join t limit)))
 
-(define (r7:mutex-lock! m . limit) (if (null? limit) (%lock! m) (%lock-until! m (%limit limit))))
-(define (r7:channel-send! c x . limit) (if (null? limit) (%send! c x) (%send-until! c x (%limit limit))))
-(define (r7:channel-receive! c . limit) (if (null? limit) (%receive! c) (%receive-until! c (%limit limit) (%otherwise limit))))
+(define (r7:mutex-lock! m . limit)
+  (cond ((null? limit) (%lock! m)) ((%record-word-cas! m 1 #f (or (%thread) #t)) #t) (else (%lock-until! m (%limit limit)))))
+(define (r7:channel-send! c x . limit)
+  (cond ((null? limit) (%send! c x)) ((%try-send c x) #t) (else (%send-until! c x (%limit limit)))))
+(define (r7:channel-receive! c . limit)
+  (cond ((null? limit) (%receive! c)) ((%try-receive c (current-thread)) (%received (current-thread)))
+        (else (%receive-until! c (%limit limit) (%otherwise limit)))))
 
 ;; f is applied like by `map', each time in a thread of its own. An error is reported, or handled,
 ;; only here: see `%spawn-helper'.

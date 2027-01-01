@@ -117,8 +117,8 @@
 ;; Procedures of the library whose result has flonums as parts if their arguments do.
 (define (complex-result? f args)
   (let ((name (called-name f)))
-    (cond ((memq name '(r7:exp r7:sin r7:cos r7:tan r7:sqrt)) (complex? (car args)))
-          ((eq? name 'r7:log) (and (complex? (car args)) (equal? (cadr args) ''())))
+    (cond ((memq name '(r7:exp r7:sin r7:cos r7:tan r7:sqrt)) (and (pair? args) (complex? (car args))))
+          ((eq? name 'r7:log) (and (pair? args) (pair? (cdr args)) (complex? (car args)) (equal? (cadr args) ''())))
           ((memq name '(r7:make-polar %polar %rectangular)) (every flo? args))
           (else #f))))
 ;; A flonum that is none only if one operand was a complex number: is that impossible?

@@ -99,7 +99,7 @@ A `guard` no longer makes a continuation either: it marks its place on the stack
 
 ## How we know that it works
 
-- **R7RS:** of Chibi Scheme's tests, 1302 pass and 16 fail. We also have our own tests, by section of the report.
+- **R7RS:** of Chibi Scheme's tests, 1308 pass and 13 fail. We also have our own tests, by section of the report.
 - **Fixed point:** the compiler compiles itself, and the result compiles itself to the same C, byte for byte.
 - **The same compiler run by Gambit** writes the same C. Gambit only runs our program there, so the C is ours and so is its speed. An independent system confirms that ours runs the compiler rightly.
 - **Planted errors:** we put known mistakes into the compiler and check that the tests find them.

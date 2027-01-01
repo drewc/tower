@@ -8,6 +8,8 @@
 (define noted? #f)
 (set! note-library
   (lambda (name)
+    (if (and (not hosted?) (assoc name compiler-libraries))
+        (r7rs-error "for programs that the compiler runs, with tower run or debug, or in the REPL; not for executables yet:" name))
     (if (equal? name '(scheme complex)) (set! complex-numbers 'used)) ; see src/improve.scm
     (when (and (not noted?) (equal? name '(tower specialize)))
       (set! noted? #t)

@@ -27,6 +27,7 @@ write('parts.scm', '(import (scheme base) (scheme write))\n' + many + '(write (f
 write('module.scm', '(export h)\n(define (h) 1)\n')
 write('user.scm', '(import "module.scm")\n(print (h))\n')
 
+os.environ.pop('TOWER_STORE', None)     # what is in the store is not compiled, so there would be nothing to interrupt
 compiles = 'case " $* " in *" -c "*) ;; *) exec gcc "$@" ;; esac\n'
 killed = write('killed', '#!/bin/sh\n' + compiles + 'kill -9 $$\n')
 second = write('second', '#!/bin/sh\n' + compiles + 'case "$*" in *-DPART=1" "*) exit 1 ;; esac\nexec gcc "$@"\n')
@@ -38,11 +39,11 @@ slow, slow_library = write('slow', sleeps), write('slow-library', sleeps)
 def options(CC): return subprocess.run(f'echo "{CC} -O2 " | cksum | cut -d" " -f1', shell=True, capture_output=True, text=True).stdout.strip()
 names = [options(CC) for CC in (slow, slow_library)]
 def in_build():
-    def complete(f): return f.endswith(('.hash', '.leaves')) and os.path.exists(f[:f.rindex('.')])
+    def complete(f): return f.endswith('.lock') or f.endswith(('.hash', '.leaves')) and os.path.exists(f[:f.rindex('.')])
     return [f for name in names for f in glob.glob(f'{root}/build/*-{name}.a.*') if not complete(f)]
 
 def leftovers():
-    return os.listdir(scratch) + glob.glob(here + '/.tower/new-*') + glob.glob(here + '/*.tower') + in_build()
+    return os.listdir(scratch) + glob.glob(here + '/.tower/**/new-*', recursive=True) + glob.glob(here + '/*.tower') + in_build()
 
 def alive(group):
     try: os.killpg(group, 0); return True

@@ -67,11 +67,11 @@ digraph "area" {
     label="(area (side) (width height))   tests/cfg/example.scm:20\l";
     "area 0" [class=entry, penwidth=2, label="0 entry (arguments)\lif (pair? arguments)\l"];
     "area 1" [class=block, label="1\lt.1 = (%cdr arguments)\lif (null? t.1)\l"];
-    "area 2" [class=block, label="2\lt.2 = (%car arguments)\ltail call area:clause1 (t.2)\l"];
+    "area 2" [class=block, label="2\lt.2 = (%car arguments)\lt.3 = (* t.2 t.2)   ; from area\lreturn t.3\l"];
     "area 3" [class=join, label="3 join: no.1\lif (pair? arguments)\l"];
-    "area 4" [class=block, label="4\lt.3 = (%cdr arguments)\lif (pair? t.3)\l"];
-    "area 5" [class=block, label="5\lt.4 = (%cdr arguments)\lt.5 = (cdr t.4)\lif (null? t.5)\l"];
-    "area 6" [class=block, label="6\lt.6 = (%car arguments)\lt.7 = (%cdr arguments)\lt.8 = (car t.7)\ltail call area:clause2 (t.6 t.8)\l"];
+    "area 4" [class=block, label="4\lt.4 = (%cdr arguments)\lif (pair? t.4)\l"];
+    "area 5" [class=block, label="5\lt.5 = (%cdr arguments)\lt.6 = (cdr t.5)\lif (null? t.6)\l"];
+    "area 6" [class=block, label="6\lt.7 = (%car arguments)\lt.8 = (%cdr arguments)\lt.9 = (car t.8)\lt.10 = (* t.7 t.9)   ; from area\lreturn t.10\l"];
     "area 7" [class=join, label="7 join: no.2\lcall %length (arguments)\lframe: return point\l"];
     "area 8" [class=return, style=rounded, label="8 return point\lv = value returned\ltrap 'arity #(area ((side) (width height)) ()\l    \"tests/cfg/example.scm:20\" split) v\l"];
   }
@@ -87,14 +87,12 @@ digraph "area" {
   "area 0" -> "area 3" [class=false, label="false"];
   "area 1" -> "area 2" [class=true, label="true"];
   "area 1" -> "area 3" [class=false, label="false"];
-  "area 2" -> "area:clause1 0" [class=tail, arrowhead=empty, label="tail call"];
   "area 3" -> "area 4" [class=true, label="true"];
   "area 3" -> "area 7" [class=false, label="false"];
   "area 4" -> "area 5" [class=true, label="true"];
   "area 4" -> "area 7" [class=false, label="false"];
   "area 5" -> "area 6" [class=true, label="true"];
   "area 5" -> "area 7" [class=false, label="false"];
-  "area 6" -> "area:clause2 0" [class=tail, arrowhead=empty, label="tail call"];
   "area 7" -> "area 8" [class=return, style=dashed, label="returns"];
 }
 digraph "each" {
@@ -105,7 +103,7 @@ digraph "each" {
     label="(each f l)   tests/cfg/example.scm:25\l";
     "each 0" [class=entry, penwidth=2, label="0 entry (f l.1)\ll.2 := l.1\l"];
     "each 1" [class=loop, peripheries=2, label="1 loop header: each (l.2)   ; line 25\lif (pair? l.2)\l"];
-    "each 2" [class=block, label="2\lt.1 = (%car l.2)\lcall unknown f (t.1)   ; line 26\lframe: return point, f, l.2\l"];
+    "each 2" [class=block, label="2\lt.1 = (%car l.2)\lcall unknown f (t.1)   ; line 26\lframe: return point, l.2, f\l"];
     "each 3" [class=return, style=rounded, label="3 return point\lt.2 = (%cdr l.2)\ll.2 := t.2\l"];
     "each 4" [class=block, label="4\lreturn #<void>\l"];
   }

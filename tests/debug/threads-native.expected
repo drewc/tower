@@ -1,7 +1,8 @@
 4 7 10
 too large: 10
 error: too large: 20
-  0 in lambda (tests/debug/threads.scm:3)
-  1 in text (tests/debug/threads.scm:3): port = #<output-port string>, saved = ((handlers #<procedure failed lib/threads.scm:N> #<proce...
-  2 in texts (tests/debug/threads.scm:4)
-  3 in %main
+  0 in triple (tests/debug/threads.scm:2)
+  1 in lambda (tests/debug/threads.scm:3)
+  2 in text (tests/debug/threads.scm:3): port = #<output-port string>, saved = ((handlers #<procedure failed lib/threads.scm:N> #<proce...
+  3 in texts (tests/debug/threads.scm:4)
+  4 in %main

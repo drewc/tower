@@ -98,4 +98,38 @@
 (define again (case-lambda ((a) (list 'second a)) (() 'second)))
 (check (list (again 1) (again) (first-again 1) (first-again)) '((second 1) second (first 1) first))
 
+;; Global procedures with a rest parameter get clauses for the numbers of arguments where the list is not needed: `computed-clauses' in src/expand.scm.
+;; They pass it on with `apply', which then is a call.
+(define (add a . l) (if (null? l) a (apply add (+ a (car l)) (cdr l))))
+(check-ways (add 1) 1)
+(check-ways (add 1 2) 3)
+(check-ways (add 1 2 3) 6)
+(check-ways (add 1 2 3 4 5 6 7 8 9) 45)
+(define (pass . l) (apply list 'passed l))
+(check-ways (pass) '(passed))
+(check-ways (pass 1 2) '(passed 1 2))
+(check-ways (pass 1 2 3 4 5 6 7 8) '(passed 1 2 3 4 5 6 7 8))
+(define mixed (case-lambda ((a b) (list 'two a b)) ((a) (list 'one a)) ((a . l) (apply mixed l))))   ; the clause for two is before those that are computed
+(check-ways (mixed 1 2) '(two 1 2))
+(check-ways (mixed 1 2 3) '(two 2 3))
+(check-ways (mixed 1 2 3 4 5 6 7 8) '(two 7 8))
+;; The list itself is wanted: a new one for each call, that can be changed
+(define (keep a . l) (if (pair? l) (set-car! l (list a (car l)))) l)
+(check-ways (keep 1) '())
+(check-ways (keep 1 2 3) '((1 2) 3))
+(check (eq? (keep 1 2) (keep 1 2)) #f)
+(define (both a . l) (if (null? l) 'none (if (null? (cdr l)) (list 'one (car l)) (cons 'list l))))
+(check-ways (both 1) 'none)
+(check-ways (both 1 2) '(one 2))
+(check-ways (both 1 2 3) '(list 2 3))
+;; A variable for the list that is assigned, and closures over it
+(define (assigned a . l) (if (null? l) (set! l (list a))) (apply list l))
+(check-ways (assigned 1) '(1))
+(check-ways (assigned 1 2) '(2))
+(define (later a . l) (lambda () (apply list a l)))
+(check (list ((later 1)) ((later 1 2)) ((later 1 2 3))) '((1) (1 2) (1 2 3)))
+;; What `apply' gets may not be a procedure, or not take so many
+(define (wrong f . l) (apply f l))
+(check (message-of (lambda () (wrong (lambda (x) x) 1 2))) (message-of (lambda () (apply (car (list (lambda (x) x))) '(1 2)))))
+
 (finish)

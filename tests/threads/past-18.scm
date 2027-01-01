@@ -1,0 +1,15 @@
+;; past.scm for (srfi 18), whose limits may be times: (seconds->time 0) is 1970, before the clock of most systems began.
+(import (scheme base) (scheme write) (scheme process-context) (srfi 18) (only (tower threads) new-channel channel-receive!))
+(define (check what value expected) (unless (equal? value expected) (write (list "FAILED:" what value)) (newline) (exit 1)))
+(define m (make-mutex)) (define c (make-condition-variable)) (define never (new-channel 1))
+(define waits (thread-start! (make-thread (lambda () (channel-receive! never)))))
+(mutex-lock! m)
+(for-each
+ (lambda (limit)
+   (check "join" (thread-join! waits limit 'late) 'late)
+   (check "mutex" (thread-join! (thread-start! (make-thread (lambda () (mutex-lock! m limit))))) #f)
+   (check "condition variable" (let ((mine (make-mutex))) (mutex-lock! mine) (mutex-unlock! mine c limit)) #f)
+   (thread-sleep! limit)
+   (if (real? limit) (check "receive" (channel-receive! never limit 'late) 'late)))
+ (list 0 -1 -0.5 -1e15 (seconds->time 0) (seconds->time -1e12) (seconds->time (- (time->seconds (current-time)) 1))))
+(display "limits in the past, (srfi 18): ok") (newline)

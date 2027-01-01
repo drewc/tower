@@ -20,7 +20,7 @@
           uncaught-exception-reason)
   (import (scheme base) (scheme time) (scheme case-lambda)
           (rename (tower threads) (thread-terminate! terminate!))
-          (prefix (only (tower core) %clock %yield %wait-until %late? %wait-for-end %enter-mutex! %abandon! %abandon-all! %own! %unlock! %queue-add %no-queue
+          (prefix (only (tower core) %clock %deadline %yield %wait-until %late? %wait-for-end %enter-mutex! %abandon! %abandon-all! %own! %unlock! %queue-add %no-queue
                         %record-word-cas! %self self-specific set-self-specific! %begin-thread! %r7-new-thread %handlers
                         %terminated thread-ok? thread-result thread-waiting thread-slot set-thread-slot! new-mutex mutex-state
                         new-waiting-room waiting-room-queue notify-one! notify-all!)
@@ -34,7 +34,7 @@
     (define (until limit)
       (cond ((not limit) #f)
             ((time? limit) (+ (t:%clock) (nanoseconds (- (time->seconds limit) (current-second)))))
-            ((real? limit) (+ (t:%clock) (nanoseconds limit)))
+            ((real? limit) (if (> limit 0) (t:%deadline (nanoseconds limit)) 0))         ; 0: long ago; the clock is not asked
             (else (error "not a time limit" limit))))
     (define (nanoseconds seconds) (exact (floor (* 1e9 (max -1e9 (min 1e9 seconds))))))         ; 30 years are enough
     (define (first l) (if (pair? l) (car l) #f))

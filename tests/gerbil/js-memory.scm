@@ -1,0 +1,17 @@
+;;; js-memory.scm: what goes between a program and JavaScript is released. Functions of JavaScript that became procedures, procedures that became
+;;; functions, and js-sync procedures, each 200,000 times; known-texts.sh runs it where keeping them would not fit.
+(define-syntax function (syntax-rules () ((_ code) (##host-function-memoized (##inline-host-expression "/*host-function*/@1@" code)))))
+(define sync (lambda (procedure)
+  (##inline-host-expression "@foreign2host@(@1@)(@2@)" (##inline-host-expression "(function (idle, boundary, refuse, fail, handlerParameter, asyncCall) {})(@1@)" 0) procedure)))
+(define make (function '#&"((_1) => { const a = new Array(1000).fill(_1); return () => a[0]; })"))
+(define take (function '#&"((_1) => (typeof _1))"))
+(define turn (function '#&"(async () => { await new Promise((r) => setTimeout(r, 0)); })"))
+(define (run n each)
+  (do ((i 0 (+ i 1))) ((= i n)) (each i) (if (= 0 (remainder i 500)) (turn))))
+(run 200000 (lambda (i) (if (not (= ((make i)) i)) (error "wrong function" i))))
+(display "functions of JavaScript: released") (newline)
+(run 200000 (lambda (i) (take (lambda () i))))
+(display "procedures: released") (newline)
+(run 200000 (lambda (i) (sync (lambda () i))))
+(display "procedures of js-sync: released") (newline)
+(exit 0)

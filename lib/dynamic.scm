@@ -6,7 +6,7 @@
 ;;; bindings, or a parameter object.
 
 (define (%dynamic-ref key default)
-  (let ((binding (assq key (%dynamic))))
+  (let ((binding (%dynamic-binding key)))
     (if binding (cdr binding) default)))
 
 (define (%with-binding key value thunk)

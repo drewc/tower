@@ -1,6 +1,6 @@
 i 42
 s TOWER
-! no 7
+! Error: no 7
 i 3
 aba
 i 5

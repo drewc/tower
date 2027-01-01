@@ -238,11 +238,10 @@ SEGMENT(f_main__last_of) {
         if (t_1 == NIL) {
             word t_2 = CAR(l_2);
             RETURN(t_2);
-        } else {
-            word t_3 = CDR(l_2);
-            l_2 = t_3;
-            goto last_of_1_2;
         }
+        word t_3 = CDR(l_2);
+        l_2 = t_3;
+        goto last_of_1_2;
     }
 ...
 ```
@@ -442,8 +441,8 @@ error: >: not both numbers: ("cat" . 1) ("the" . 3)
   2 in lambda (words.scm:17): a = ("cat" . 1), b = ("the" . 3)
   3 in sort (lib/srfi/132.sld:...): ...
   4 in (srfi 132)list-stable-sort (lib/srfi/132.sld:...): ...
-  5 in report (words.scm:14): _ = "most frequent: "
-  6 in %main
+  5 in report (words.scm:14)
+  6 in %main: _ = "most frequent: "
 ```
 
 The backtrace is that of optimized machine code: some procedures are inlined, and have
@@ -812,7 +811,7 @@ files (`#lang small`). [SPECIALIZE.md](SPECIALIZE.md) says when this is worth it
 ## 12. The bootstrap
 
 The repository contains no generated code. `make` compiles `seed/seed.c`, an interpreter for the core
-language, which runs the compiler, from source, on itself. This gives `build/stage1.c`. From that,
+language, which runs the compiler, from source, on itself. This gives `build/stage1.c`. From such C,
 gcc makes a compiler, which compiles itself again: `build/stage2.c` must be the same, byte for byte,
 or `make` stops.
 
@@ -827,14 +826,15 @@ $ cd "$TOWER" && cmp build/squares-1.c build/squares-2.c && bin/tower build/squa
 (0 1 4 9 16)
 ```
 
-To change the compiler, edit `src/`, and say `make quick`: the last compiler makes the new one, and gcc compiles only the parts
-that have changed. Before you give it to others, say `make`, which starts from the seed, as do `make check` and `make reproduce`. The passes are, in this order, `expand`,
+To change the compiler, edit `src/`, and say `make quick`: the last good compiler makes the new one, and gcc compiles only the parts
+that have changed, some ten seconds ([how](COMPILE-TIME.md#the-development-loop)). Before you give it to others, say `make`, which starts from the seed, as do `make check` and `make reproduce`. The passes are, in this order, `expand`,
 `optimize`, `lower`, `improve` and `backend-c`; `src/compile.scm` puts them together. `--ir` stops
 before the last one:
 
 ```sh
 $ cd "$TOWER" && build/tower-compiler build/squares.scm --library lib/ --ir | head -c 300
-(proc %main () #f 0 (let t.8392 (%record '#f '%pieces '(head end first)) (do ...
+(program () ...
+(proc %main () #f 0 (let .t.9221 (%record '#f '%pieces '(head end first)) (do ...
 ```
 
 From here: [IR.md](IR.md), [RUNTIME.md](RUNTIME.md) on the stack, the collector and the threads,

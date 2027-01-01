@@ -103,6 +103,9 @@ And over the twelve programs of `bench/real/`, which nobody has tuned for, in th
 1.02; `cold` 0.997 +-1.2%, worst 1.03. Alignment to 32 may be worth 1%, but for 3.5% more code, and we ask for 2% that are shown. So
 nothing was changed. How much a program's time depends on the place was not made visibly smaller by any option: with this noise, it could not be told.
 
+An example, 29 December: the benchmark showed cpstak 6% slower than the evening before, with the same number of instructions in the program. Segments at multiples of 16 or 32: 2.09 and 2.13 s before, 2.30 and
+2.30 now; at multiples of 64 and 128: 2.13 and 2.13 before, 2.13 and 2.18 now. So nothing of what we generate had become worse.
+
 `-falign-functions` does not reach segments, which have their own `aligned(16)` in vm.h: that was changed, too. `-mbranches-within-32B-boundaries`
 is for an erratum of Intel's Skylake and its successors, and was not tried.
 
@@ -127,26 +130,20 @@ and the whole file, GCC took 0.3 s for each of 81 parts just to skip the others.
 next to the executable. By `#line`, messages and debuggers speak of the one file that people read.
 
 **After a change, only the parts that differ are compiled again**, in modules and main programs compiled separately
-([MODULES.md](MODULES.md)), and in our own compiler, for which `make` keeps the objects (`TOWER_PARTS` in bin/tower). For this, what GCC sees of a part must not depend on the rest:
+([MODULES.md](MODULES.md)), and in whole programs if `TOWER_STORE` names a directory for objects, as `make` does ([COMPILE-TIME.md](COMPILE-TIME.md#the-development-loop)). For this, what GCC sees of a part must not depend on the rest:
 
 | what depended on the rest of the program | now |
 |---|---|
 | numbers of variables and labels, and those of `gensym` | start anew in each procedure |
 | direct functions and leaves, if they were only in the part that defined them | each part that uses them has them |
 | places in `data[]` and `symbols[]`: a new constant moves all that follow | names like `k_fib_1` and `s_append`; the part with the data says where they are |
+| the name of a string: from the first procedure that has it | from what it says: `k_not_a_pair_` and a hash |
+| the numbers of procedures inside of others, as `%main/loop-7` | for each name from 1 |
 | the declarations before the parts | in each part, only those that it uses |
 | where a part begins: after one longer procedure, up to 5 others began elsewhere | a part ends after a procedure with a certain name, one of seven, if it has 8000 characters (60000 in a whole program), and at 30000 (150000) in any case |
 
-After a change of one line in src/optimize.scm, GCC compiles 4 of the 228 parts of the compiler and of that for R7RS: the changed one and
-the data, for each. In seconds of processor time, on a busy machine:
-
-| | `make` | `make quick` |
-|---|--:|--:|
-| all parts compiled again, build/tower-compiler alone | 277 | |
-| now, with build/tower-r7rs and the library | 46 to 51 | 32 to 33 |
-
-With `make`, half of what is left is the seed, 22 s on one processor. With `make quick`, it is the data, 5 s for each of the two, and our own compiler, 2 s
-each time it runs. The names of places cost nothing in the program: they are taken out of the executable, and the machine code of the
+After a change of one line in src/optimize.scm, GCC compiles 4 of the 480 parts of the two compilers: the changed one and
+the data, for each. How long that takes is in [COMPILE-TIME.md](COMPILE-TIME.md#the-development-loop). The names of places cost nothing in the program: they are taken out of the executable, and the machine code of the
 programs in bench/ that were compared is 0.4% smaller.
 
 The size of the parts of `markdown` (308 lines) of examples/site, and what GCC takes for all of them and for one, in seconds:
@@ -194,14 +191,12 @@ So what counts depends on the case:
 - Cutting the C took 1.0 s for `compiler` when it started a process for the directory of each part.
 - Our compiler has 1 or 2% from nothing if the program is not tiny, and 11 or 28% after a change; its collector has an eighth of that.
 
-To be tried: the data in assembler. The same part, with its words as `.quad data+137, ...` in an `__asm__`, takes GCC 0.8 s instead of 4.0, and 128 MB instead of 571,
-and all words of the object are the same.
+The data of whole programs are therefore in assembler now (`word-asm` in src/backend-c.scm, `WORDS_ASM` in vm.h): one `__asm__` with lines like `.quad data1+33,s_car+2`,
+which GCC only copies. And the low-level procedures, of which one part has definitions for the runtime, are no longer in that part: they do not change. So it takes 0.8 s for our compiler
+instead of 4 to 5. The data of modules are still C: there are fewer, and one can read them.
 
 `-ftime-report` is no help here: with it GCC took 49 s for `nucleic` instead of 27, and said that 18 were for parsing. The row "front end" is a run with `-fsyntax-only`,
 and "our compiler" one with `CC=true`, without awk: it includes the shell that starts the others.
-
-After one changed line in our own compiler (at 1e9990c, busy machine): `make` takes 46 to 51 s, of them the seed 22 to write the C. `make quick`, which does not
-use the seed, takes 32 to 33. GCC compiles 4 of 228 parts, both times.
 
 **The first collection.** With 32 MB instead of 4 allocated before the first collection, and 32 instead of 16 as the usual distance to the next,
 our compiler would take 0.02 to 0.05 s less:
@@ -220,27 +215,16 @@ our compiler would take 0.02 to 0.05 s less:
 ## Long procedures
 
 After a call that is not the last thing, a procedure goes on in another C function, a segment. If the call is in one branch of a
-conditional, the segment goes on behind it, and repeats all that follows: for n `cond`s, `when`s or asserts in a row, that is n^2/2 in C.
-500 `cond`s that print something took 127 MB. Each point where branches meet has a segment that can be jumped to instead. But
-repeating is worth its place in ordinary procedures. With at most 25, 50 or 100 operations repeated by each segment,
-bytecode.scm executed 4.4% more instructions, and sha256.scm 0.6% more with 25 and 50. (In bytecode.scm only the jump into its loop, which
-starts behind a call, was different. Probably GCC then no longer knows the types of what the loop uses; that was not tested.)
+conditional, the segment goes on behind it with all that follows. If each segment had its own copy of that, n `cond`s, `when`s or asserts in a row would be n^2/2 in C:
+500 `cond`s that print something once took 127 MB. For a time, a procedure could repeat 1000 operations, and jumped after that.
 
-So a procedure repeats 1000 operations without any limit (`freely-repeated` in src/backend-c.scm). After that, each segment repeats some
-(`most-repeated`), and jumps then. Of 64 programs (bench/, examples/, the compiler, the library's tests and others) 63 have the same C as
-without a limit; what differs is the top level of tests/regexp/cases.scm.
+Now what follows a join exists once, for all segments behind calls, and is copied only for a reason: [LOWER-IR.md](LOWER-IR.md), *Share, and copy with a reason*. So there is no
+limit, and the C for a long procedure is proportional to its length from the start. For a procedure of so many `when`s, one of which is `(when (= x 7) (note 7))`, the C with the library, in KB:
 
-| `most-repeated` | 25 | 50 | 100 | no limit |
-|---|--:|--:|--:|--:|
-| 500 `cond`s, KB of C with the library | 3161 | 4141 | 6580 | 127026 |
-| 125 `cond`s | 1386 | 1619 | 2185 | 8562 |
-| GCC for these 125, s | 34 | 38 | 64 | > 370 |
-| 125 `when`s of which 60 call something, instructions for each run | 3869 | 3784 | 3750 | 3839 |
-
-It is 25, for the size of the C: that costs a long procedure like the last one 0.8% against no limit. (The table was
-measured with a version shortly before the final one, which writes 2 or 3% more C for the `cond`s with 25. GCC's processor time was measured once, on
-a busy machine, one part after the other; without a limit it was stopped, when it had 3.9 GB.) For 667
-asserts in one procedure, with two assignments before each, the compiler took 20.8 s, 1.1 GB of memory and wrote 259 MB; now 0.6 s, 63 MB and 3.5 MB.
+| | 25 | 50 | 100 |
+|---|--:|--:|--:|
+| with copies up to 1000 operations | 1295 | 1428 | 1553 |
+| shared | 994 | 1011 | 1045 |
 
 Lines are indented by 60 columns at most: of the 12.3 MB for one `cond` of 1000 clauses, 11.7 were the spaces in front.
 
@@ -375,6 +359,17 @@ first two, 88; without all three, 297 (in `fib`, whose `+` needs some of it: 67,
   instead of 786 (main at d9bcba9, before and after). Only the code that starts the library referred to them, to store them
   in their variables. Now a variable whose value is a constant has it from the start, like a procedure: [RUNTIME](RUNTIME.md).
 - **Pieces for the pairs and vectors alone** save 2.5 KB: that code still refers to them.
+- **With `--whole`, all of these are gone, unless the program needs them** (29 December): what makes no flonum need not print one, see
+  [TYPES](TYPES.md#kinds-that-nobody-makes). And `write` of a symbol does not read its name as a number any more to see whether it looks like one: a recognizer without
+  arithmetic does (lib/r7rs/write.scm). A program of one line with `--whole`, before and after; processor time of `bin/tower` with all of gcc, without ccache, and the stripped executable:
+
+| | lines of C | | seconds | | KB | |
+|---|--:|--:|--:|--:|--:|--:|
+| `(write 'hello)`, R7RS | 59,081 | 31,954 | 22.4 | 10.3 | 746 | 387 |
+| `(print 'hello)`, core | 27,233 | 20,900 | 9.3 | 6.4 | 376 | 294 |
+
+  Of what is left in the R7RS program, by the procedure through which it comes in: the message of an error that nobody handles, with the values of the variables and the lines of the backtrace, 14,000 lines (`%trap` 4,100, `show-frames` 2,900, the printer of
+  core 2,300, `r7:uncaught` 1,000 ...); the printer of R7RS, 2,900.
 
 ## Why some programs were slower than elsewhere (27 December)
 
@@ -423,6 +418,98 @@ Tried, and not kept:
   **`-O3` for the program and its modules only**, the library and the runtime with `-O2` as before, makes executables 4% larger (pratt, json), and that is what
   is done now, but for `--whole` and `-g`. With `tools/compare-times` (8 executables each, least of 3 runs, load 12 to 18): all 57 of ecraven's 0.943 +- 3.0%, bench/real 0.978 +- 4.2%.
   Shown to be faster: ack 0.63, tak 0.80, gcbench and ntakl 0.83, cat 0.87, quicksort 0.88, ctak 0.89, sumfp 0.96; slower: earley 1.08, bv2string 1.07, mbrotZ 1.03.
+
+## Inlining in the IR
+
+What src/inline.scm does is in [PIPELINE.md](PIPELINE.md). Instructions of the program itself, counted by `tools/count-blocks` without the runtime, before and after (29 December):
+
+| | | | | | |
+|:--|--:|:--|--:|:--|--:|
+| ray | -10.1% | query | -1.5% | rsa, squeeze, json, dynamic | 0 |
+| matrix | -4.6% | sheet | -1.1% | earley, graphs, nqueens, browse, puzzle | 0 |
+| maze | -3.8% | pratt | -0.9% | peval | +0.3% |
+| nboyer | -2.5% | infer | -0.7% | lattice | +0.7% |
+| conform | -2.4% | diff | -0.4% | | |
+| kdtree | -0.3% | events, markdown, minilang | -0.2% | | |
+
+The mean of the 25 programs is -1.2%, and the C of the compiler, for the same source, is 2.5% shorter: 31.8 instead of 32.6 MB. With the back end from before, which copied what follows a join, it was -1.4% (lattice -4.6%, matrix -6.8%),
+and 1.0% more C.
+
+What was tried on the way, each counted on the same 25 programs, with the back end from before:
+
+- **Larger copies.** At most 12 operations instead of 5: -1.5% instead of -1.4%, and the compiler's C is 4% larger. 20 is larger again.
+- **A loop into the middle of another procedure**: sheet +19%, squeeze +8%, puzzle +5%. A loop in a procedure of its own can be a leaf, a function of C with all in registers; and variables that live across it do not take
+  registers from it. So loops only move into tail positions.
+- **Into a procedure that is a leaf**: json +6%, as `write-char` was none any more. Now this is taken back.
+- **Leaving the compiler's own rare calls alone** (`%detached`, two operations): 1.3% more C, as a call ends a segment. So a very small body is less C than its call, however rarely it runs.
+- **Procedures that call themselves**: only the first of many calls is saved, and up to the limit the body is copied again and again. The compiler's C grew from 49 to 140 MB, without this rule and the next one.
+- **Several results, with calls inside, not in tail position**: the back end copies what follows for each segment that comes there, 93 instead of 75 MB. Measured before the back end shared what follows a join ([LOWER-IR.md](LOWER-IR.md)).
+  Tried again with the cut: for bodies of up to 5 operations, no program of the 25 has other counts (lattice: one million of 3,307), and the compiler's C is 0.6% longer. So the rule stays.
+
+## What the IR still repeats
+
+Before building more passes for the IR, we have counted what they could remove: in the IR of the compiler (52,000 operations, 20,700 tests, 12,600 allocations), and in that of the 12 programs of bench/real without the library.
+
+| | compiler | bench/real | |
+|:--|--:|--:|:--|
+| a field is read again, nothing written between | 1357 | 177 of 6176 operations | gcc finds these itself, but for 97 and 52 with a call between |
+| an allocation that does not leave its procedure | 118 | 31 of about 1200 | |
+| a test whose result is known from an earlier one | 36 | 27 of 3323 | the facts have found the others |
+
+So common subexpressions, escape analysis and further implied tests are not worth a pass now. Without what gcc finds, that is less than 1% of the operations and tests; of the allocations 1% and 3%. These are places in the code, not how often they are executed.
+
+## Procedures with any number of arguments (29 December)
+
+    (define (add a . l) (if (null? l) a (apply add (+ a (car l)) (cdr l))))
+    (add x 1 2)
+
+A benchmark of Gerbil, `ray`, was 2.8 times slower than with Gambit since `(##fl+ a b c)` made a list, which `apply` took apart again. But whoever compiles `(add x 1 2)` knows
+that there are three arguments. So a global procedure with a rest parameter gets a clause for each number of arguments (up to 6) where the list is not needed: `computed-clauses` in
+src/expand.scm, with `clauses-for` in src/clauses.scm, which did this for local procedures and the clauses of `case-lambda`. New is that the list may also be handed on: if its elements are known,
+`(apply f x l)` is the call `(f x element ...)`. Here the clauses are `(a)`, `(a b)`, `(a b c)` ..., each calls the one before it, and what is left of `(add x 1 2)` is two additions.
+
+| ns for a call, the same machine | before | after |
+|:--|--:|--:|
+| `(add x 1 2)` | 14.8 | 0.4 |
+| `(sum x 1 2)`, a `case-lambda` whose last clause is `((a b . l) (apply sum (+ a b) l))` | 5.6 | 0.4 |
+| `(opt x 1)`: `(define (opt a . b) (let ((b (if (pair? b) (car b) 10))) (+ a b)))` | 1.0 | 0.4 |
+| `(biggest x 1 2)`, which loops over its list: as before | 2.7 | 2.7 |
+
+The procedure as it was written stays, for all other calls; messages and `procedure-parameters` show only that. The copies have at most 100 operations together; the C of the compiler
+grows by 0.4% (with 200: 3%). (One thing was overlooked until 30 December: in the core `(exit 1)` then calls `exit:clause2`, and the analysis of types knew only by the name `exit` that it does not return. So
+`(if (flonum? x) x (exit 1))` could be anything, and fields of records that hold only such values were no longer raw doubles. `never-returns?` in src/places.scm.) If the list is wanted for one argument already, there are no clauses. `tower --to core` shows the clauses.
+
+## Types of records come first (30 December)
+
+After `(define table (make-table read-it))`, all that `read-it` mentions and that is defined later may be read too early, as far as the compiler can tell. Such a variable is read and tested each time, and what a
+test of a type has told is forgotten, as the variable with the type could change. But the type of a record is made of constants, and its constructor, predicate and accessors depend on nothing but the type. The program
+defines them first now (`types-first` in src/optimize.scm). In a small example, eleven tests of a type became one. It was found in our reader for Gerbil, which tested its port seven times for each character. ecraven's programs have
+no such definitions, and nine of them take the same time as before.
+
+## Start-up of a page (30 December)
+
+The web app of Gerbil's tutorial at `--level small`, from `WebAssembly.instantiate` to the last element that it shows, 1x and 4x slower CPU (Chromium's
+throttle), medians of 15 runs, headless, a local server, the machine loaded (load 5 to 10).
+
+| engine | first visit | reload |
+|---|---|---|
+| Chromium 157 | 35 ms (150) | 6 to 7 ms |
+| Chromium, everything compiled up front (`--no-wasm-lazy-compilation`, a switch for testing) | 14 ms (61) | |
+| Firefox 160 | 9 to 12 ms (no throttle) | 5 to 6 ms |
+
+*What costs.* Chromium compiles a function when it is first called, on the main thread: 2,376 of the program's 11,897 functions at start, 481 KB of bodies,
+15 ms of baseline compile (V8's `--trace-wasm-compilation-times`). None is large (median 118 bytes, none over 4 KB); the time goes with the bytes, about
+30 µs per KB. Firefox compiles the whole module while it downloads (`compileStreaming`: 25 ms with the fetch). Within a browser session the compiled module
+is kept; after a restart all is compiled again (the code cache on disk holds optimised code only, and a start makes next to none). The default level has
+2,755 functions, 633 KB, and starts in 53 ms.
+
+*What does not pay.* Leaving out the calls that report errors (1% of the bytes compiled at start) or the code that restarts after a test for space (7%).
+Deferring single top levels: most of their time is the first call of code that the program calls anyway. The library's part before the first top level is
+1.4 ms. A page cannot ask for functions to be compiled ahead: compilation hints are a proposal that no browser reads.
+
+*How to measure.* Count and bytes from the trace above, in a new profile each time. Time each top level only in a build like the one that is shipped: probes
+after top levels can keep `eval` in the program (8.4 MB instead of 2.6), and probes themselves add to the time. `tests/gerbil/webapp/measure.js` gives
+download, compile, start and two reloads in any engine.
 
 ## Dead ends
 

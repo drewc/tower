@@ -8,6 +8,8 @@
 
 ;;; ---------------------------------------------------------------- Bignums
 
+(define-macro (%quick-number? x) `(or (fixnum? ,x) (flonum? ,x)))
+
 ;; A natural number is a list of digits in base 2^28, least significant first,
 ;; the last one not zero. So 0 is (). Digit * multiplier + carry must fit in a
 ;; fixnum: multipliers are at most 2^30.
@@ -116,6 +118,10 @@
   (define start (if (< n 0) 1 0))
   (digits (if (< n 0) n (- n)) 0))
 
+;; Gambit writes 1e300 and we write 1.0e300: the (gambit) library asks for its way.
+(define %gambit-exponents? #f)
+(define (%gambit-exponents!) (set! %gambit-exponents? #t))
+
 (define (%flonum->string x)
   (cond ((not (= x x)) "+nan.0")
         ((= x +inf.0) "+inf.0")
@@ -153,7 +159,7 @@
                   ((and (< -6 point) (<= point 0))
                    (string-append "0." (make-string (- point) 48) s))
                   (else
-                   (string-append (substring s 0 1) (if (= len 1) "" ".") (substring s 1 len)
+                   (string-append (substring s 0 1) (cond ((> len 1) ".") (%gambit-exponents? "") (else ".0")) (substring s 1 len)
                                   "e" (%fixnum->string (- point 1) 10)))))))))
 
 ;; Free-format printing, after Burger and Dybvig, "Printing floating-point
@@ -206,6 +212,7 @@
     (if (inside? (%big-compare s10 (%big+ r (high low) 0)))
         (%generate-digits r s10 low narrow closed? (+ scale 1) k) ; scale was too low
         (loop r low scale 0))))
+
 
 ;;; ---------------------------------------------------------------- string->number
 

@@ -176,46 +176,37 @@ SEGMENT(f_main__count) {
         word t_1 = CDR(l_1);
         FRAME(0, f_main__count_r1);
         JUMP1(f_main__count, UNUSED, t_1);
-    } else {
-        RETURN(FIX(0));
     }
+    RETURN(FIX(0));
 }
 
 SEGMENT(f_main__count_r1) {
     word v_1 = a1;
-    POLL_RETURN(0);
     POP_FRAME(0);
+    POLL_RETURN_POPPED(0, 1);
     if (BOTH_FIXNUMS(FIX(1), v_1) && !FIX_ADD_OVERFLOWS(FIX(1), v_1, &(word){0})) {
         word t_2 = FIX(1) + v_1;
         RETURN(t_2);
-    } else {
-        word t_3 = SHARED_GLOBAL(exactplus);
-        {
-            if (IS_COMPLEX(v_1)) {
-                double part_1 = complex_part(v_1, 1);
-                double part_2 = complex_part(v_1, 2);
-                double part_3 = 1.0 + part_1;
-                double part_4 = 0.0 + part_2;
-                word result_1; OBJECT(result_1, KIND_COMPLEX, 2); INIT(result_1, 0, double_to_bits(part_3)); INIT(result_1, 1, double_to_bits(part_4));
-                RETURN(result_1);
-            } else {
-                goto others_1;
-            }
-        }
-        others_1:;
-        FRAME(1, f_main__count_r2); SAVED(1) = v_1;
-        if (LIKELY(TAKES(t_3, 2))) JUMP2(CODE_OF(t_3), t_3, FIX(1), v_1);
-        CALL_2(t_3, FIX(1), v_1);
     }
+    word t_3 = SHARED_GLOBAL(exactplus);
+    if (IS_COMPLEX(v_1)) {
+        double part_1 = complex_part(v_1, 1);
+        double part_2 = complex_part(v_1, 2);
+        double part_3 = 1.0 + part_1;
+        double part_4 = 0.0 + part_2;
+        word result_1; OBJECT(result_1, KIND_COMPLEX, 2); INIT(result_1, 0, double_to_bits(part_3)); INIT(result_1, 1, double_to_bits(part_4));
+        RETURN(result_1);
+    }
+    FRAME(1, f_main__count_r2); SAVED(1) = v_1;
+    if (LIKELY(TAKES(t_3, 2))) JUMP2(CODE_OF(t_3), t_3, FIX(1), v_1);
+    CALL_2(t_3, FIX(1), v_1);
 }
 
 SEGMENT(f_main__count_r2) {
     word result_2 = a1;
-    word v_1 = (SAVED(1));
     POP_FRAME(1);
     RETURN(result_2);
 }
-KEEP(f__exactPLUS);
 ```
 
 `,cpp` shows what the C compiler gets, with these macros expanded. The long lines of the expansion are broken, nothing else is changed:
@@ -228,6 +219,7 @@ __attribute__((preserve_none, aligned(16))) word f_main__count(word *sp, word *h
     if ((((word)((uint32_t)(l_1) - (uint32_t)(((word)1))) & ((word)7)) == 0)) {
         do {
             if (!__builtin_expect(!!((sword)((word)((char *)sp - (char *)hp)) >= (sword)((*(volatile word *)&vm.reserve) + (0) * sizeof(word))), 1)) {
+                sp -= (0);
                 vm.retry_segment = (word)(uintptr_t)(f_main__count);
                 vm.retry_count = (1) | (word)(0) << 16;
                 __attribute__((musttail)) return rt_retry(sp, hp, self, a1, a2, a3);
@@ -285,6 +277,7 @@ And what GCC makes of it, with its options for programs (`objdump` of the GNU bi
 
 All of these, and `,s` and `,cfg`, also show what comes with Tower, and what you have imported. For the library's own procedures, another process compiles the library again, which takes
 less than a second; your session does not change. This is the code that programs are linked with. `,asm` shows the machine code that is running here.
+(`,c` shows first the version of `cadr` for direct functions, left out here, then its leaf, then its segment: [DIRECT.md](DIRECT.md).)
 
 ```repl tower
 > ,ir cadr
@@ -293,9 +286,10 @@ less than a second; your session does not change. This is the code that programs
       (let t.44563 (%cdr x.9835)
       (if (pair? t.44563)
           (let t.44562 (%car t.44563) (return t.44562))
-          (tail (known %trap) ('14 x.9835 'cadr))))
-      (tail (known %trap) ('14 x.9835 'cadr))))
+          (tail (known %trap) ('15 x.9835 'cadr))))
+      (tail (known %trap) ('15 x.9835 'cadr))))
 > ,c cadr
+...
 /* (r7:cadr x) */
 inline word l_r7__cadr(word x_1) {
     if (IS_PAIR(x_1)) {
@@ -303,15 +297,15 @@ inline word l_r7__cadr(word x_1) {
         if (IS_PAIR(t_1)) {
             word t_2 = CAR(t_1);
             return t_2;
-        } else {
-            return STOPPED;
         }
-    } else {
         return STOPPED;
     }
+    return STOPPED;
 }
 
 /* (r7:cadr x) */
+
+extern DIRECT word d_r7_cadr(word room, word x_1);
 
 SEGMENT(f_r7__cadr) {
     word x_1 = a1;
@@ -320,12 +314,10 @@ SEGMENT(f_r7__cadr) {
         if (IS_PAIR(t_1)) {
             word t_2 = CAR(t_1);
             RETURN(t_2);
-        } else {
-            TRAP(OBJECT_IN(k_r7__cadr_1), FIX(14), x_1, SYM(cadr_2));
         }
-    } else {
-        TRAP(OBJECT_IN(k_r7__cadr_1), FIX(14), x_1, SYM(cadr_2));
+        TRAP(OBJECT_IN(k_r7__cadr_1), FIX(15), x_1, SYM(cadr_2));
     }
+    TRAP(OBJECT_IN(k_r7__cadr_1), FIX(15), x_1, SYM(cadr_2));
 }
 
 extern word l_r7__cadr(word x_1);
@@ -337,8 +329,8 @@ car is a primitive, which the compiler knows: in C, CAR($1), after the test IS_P
 > ,s last
 (lambda (l) (car (last-pair l)))
 > ,ir last
-(proc (srfi 1)last (l.1179) #f 0
-  (call v.15850 (known (srfi 1)last-pair) (l.1179)
+(proc |(srfi 1)last| (l.1179) #f 0
+  (call v.15850 (known |(srfi 1)last-pair|) (l.1179)
   (let t.15851 (car v.15850) (return t.15851))))
 > ,q
 ```

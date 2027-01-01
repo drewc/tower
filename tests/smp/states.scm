@@ -1,0 +1,145 @@
+;; thread-terminate!, thread-raise! and time limits, for a thread in each state, on mutexes that are free, held, waited for or abandoned
+;; (SRFI 18). In each round it is told to end at another moment; what must hold afterwards, whenever that was, is checked.
+(import (scheme base) (scheme write) (scheme time) (scheme process-context) (srfi 18)
+        (only (tower threads) thread-raise! new-channel channel-send! channel-receive! select))
+
+(define scale (let ((l (cdr (command-line)))) (if (pair? l) (string->number (car l)) 1)))
+(define failures 0)
+(define (check name got wanted)
+  (if (equal? got wanted) (begin (display "ok ") (display name))
+      (begin (set! failures (+ failures 1)) (display "FAILED ") (display name) (display ": ") (write got) (display ", wanted ") (write wanted)))
+  (newline) (flush-output-port))
+(define (work n) (if (= n 0) 0 (+ 1 (work (- n 1)))))
+(define (random-from seed)
+  (let ((x (+ 1 (modulo (* (+ seed 7) 48271) 2147483646))))
+    (lambda (n) (set! x (modulo (* x 48271) 2147483647)) (modulo (quotient x 1024) n))))
+(define (start f) (thread-start! (make-thread f)))
+(define (times n f) (let loop ((i 0)) (if (< i n) (begin (f i) (loop (+ i 1))))))
+(define (outcome f)                     ; what it gives, or what kind of exception
+  (guard (e ((abandoned-mutex-exception? e) 'abandoned) ((terminated-thread-exception? e) 'terminated)
+            ((join-timeout-exception? e) 'late) ((uncaught-exception? e) (list 'uncaught (uncaught-exception-reason e))) (else (list 'raised e)))
+    (f)))
+
+;; What a thread does until it is ended; m is a mutex of its own, `other' is held by another thread, room is a condition variable.
+(define (states m other room)
+  `((computes . ,(lambda () (let loop () (work 50) (loop))))
+    (yields . ,(lambda () (let loop () (thread-yield!) (loop))))
+    (sleeps . ,(lambda () (thread-sleep! 1000)))
+    (sleeps-often . ,(lambda () (let loop () (thread-sleep! 1e-6) (loop))))
+    (waits-for-mutex . ,(lambda () (mutex-lock! other)))
+    (waits-for-mutex-in-time . ,(lambda () (mutex-lock! other 1000)))
+    (tries-mutex . ,(lambda () (let loop () (mutex-lock! other 1e-6) (loop))))
+    (waits-for-condition . ,(lambda () (let ((mine (make-mutex))) (mutex-lock! mine) (mutex-unlock! mine room))))
+    (waits-for-condition-often . ,(lambda () (let loop () (let ((mine (make-mutex))) (mutex-lock! mine) (mutex-unlock! mine room 1e-6)) (loop))))
+    (joins . ,(lambda () (thread-join! (start (lambda () (thread-sleep! .02))) 1000) (thread-sleep! 1000)))
+    (receives . ,(lambda () (channel-receive! (new-channel))))
+    (selects . ,(lambda () (let ((c (new-channel)) (d (new-channel))) (select ((receive x c) x) ((send d 1) 1) ((timeout 1000) 1)))))
+    (locks-and-unlocks . ,(lambda () (let ((mine (make-mutex))) (let loop () (mutex-lock! mine) (mutex-unlock! mine) (loop)))))
+    (starts-threads . ,(lambda () (let loop () (thread-join! (start (lambda () 1))) (loop))))
+    (allocates . ,(lambda () (let loop ((l '())) (loop (if (> (length l) 100) '() (cons (make-vector 10 0) l))))))))
+
+(define names (map car (states #f #f #f)))
+;; -> (its mutex is abandoned; its clean-up ran once; what a join gives; the next lock gives; after that, the other mutex is still held)
+(define (end-it name random)
+  (let* ((m (make-mutex 'm)) (other (make-mutex 'other)) (room (make-condition-variable)) (cleaned 0) (began #f)
+         (release (make-mutex))
+         (t (make-thread (lambda ()
+                           (mutex-lock! m)
+                           (set! began #t)
+                           (dynamic-wind (lambda () #f) (cdr (assq name (states m other room))) (lambda () (set! cleaned (+ cleaned 1))))))))
+    (mutex-lock! other #f #f)           ; owned by nobody: so nothing makes it free
+    (thread-start! t)
+    (let wait () (if (not began) (begin (thread-yield!) (wait))))
+    (let ((waiter (start (lambda () (outcome (lambda () (mutex-lock! m)))))))       ; it waits for m, or finds it abandoned
+      (case (random 4) ((0) #f) ((1) (work (random 300))) ((2) (thread-yield!)) (else (thread-sleep! (/ (random 100) 1e6))))
+      (thread-terminate! t)
+      (let* ((after (outcome (lambda () (thread-join! t 10)))) (count cleaned) (got (outcome (lambda () (thread-join! waiter 10)))))
+        (list got (mutex-state m) count after (outcome (lambda () (mutex-lock! m 10))) (mutex-state other) (outcome (lambda () (mutex-lock! other 0))))))))
+;; Entered or not, clean-up runs exactly when `before' has; since `began' is set before, it may be 0 times.
+(define (right? l)
+  (and (eq? (list-ref l 0) 'abandoned) (eq? (list-ref l 1) 'abandoned) (memv (list-ref l 2) '(0 1)) (eq? (list-ref l 3) 'terminated)
+       (eq? (list-ref l 4) 'abandoned) (eq? (list-ref l 5) 'not-owned) (eq? (list-ref l 6) #f)))
+(for-each
+ (lambda (name)
+   (let loop ((round 0))
+     (if (= round (* 30 scale)) (check (string-append "terminate a thread that " (symbol->string name)) 'right 'right)
+         (let ((l (end-it name (random-from round))))
+           (if (right? l) (loop (+ round 1))
+               (check (string-append "terminate a thread that " (symbol->string name) ", round " (number->string round)) l 'right))))))
+ names)
+
+;; Not started yet, and ended already.
+(let ((t (make-thread (lambda () 1))))
+  (thread-terminate! t)
+  (check "terminate a new thread" (outcome (lambda () (thread-join! t))) 'terminated))
+(let ((t (start (lambda () 1))))
+  (thread-join! t) (thread-terminate! t)
+  (check "terminate one that has ended" (outcome (lambda () (thread-join! t))) 1))
+
+;; Several at once; it ends once, and all of them come back.
+(times (* 100 scale)
+  (lambda (round)
+    (let* ((cleaned 0) (began #f)
+           (t (start (lambda () (dynamic-wind (lambda () (set! began #t)) (lambda () (thread-sleep! 1000)) (lambda () (set! cleaned (+ cleaned 1)))))))
+           (l (begin (let wait () (if (not began) (begin (thread-yield!) (wait))))
+                     (map (lambda (i) (start (lambda () (thread-terminate! t) (outcome (lambda () (thread-join! t)))))) '(1 2 3 4)))))
+      (let ((got (cons cleaned (map thread-join! l))))
+        (if (not (and (= cleaned 1) (equal? (cdr got) '(terminated terminated terminated terminated))))
+            (check (string-append "four terminate one, round " (number->string round)) got '(1 terminated terminated terminated terminated)))))))
+(check "four terminate one" 'done 'done)
+
+;; A mutex is given to a thread that is just ending: either it never had it, or it is abandoned; but it does not belong for ever to one that is over.
+(let ((random (random-from 5)) (hang 0))
+  (times (* 1000 scale)
+    (lambda (i)
+      (let* ((m (make-mutex)) (n (random 400)) (t (start (lambda () (work n)))))
+        (work (random 1500))
+        (outcome (lambda () (mutex-lock! m #f t)))
+        (if (not (outcome (lambda () (mutex-lock! m 5)))) (set! hang (+ hang 1))))))
+  (check "a mutex for a thread that ends" hang 0))
+
+;; Threads that lock a mutex are ended all the time. Whoever gets it next is told, once for each owner that has ended with it; nobody hangs,
+;; and there are never two inside.
+(let* ((m (make-mutex)) (inside #f) (wrong 0) (go-on? #t) (told 0)
+       (owner-work (lambda (random)
+                     (let loop ()
+                       (guard (e ((abandoned-mutex-exception? e) (set! told (+ told 1)) (set! inside #f)))
+                         (mutex-lock! m))                       ; it is ours in both cases
+                       (if inside (set! wrong (+ wrong 1)))     ; two at once; or the owner before has ended, and we were not told
+                       (set! inside (current-thread))
+                       (work (random 50))
+                       (set! inside #f)
+                       (mutex-unlock! m)
+                       (if go-on? (loop)))))
+       (new (lambda (i) (start (lambda () (owner-work (random-from i))))))
+       (threads (let loop ((i 0) (l '())) (if (= i 6) (list->vector l) (loop (+ i 1) (cons (new i) l)))))
+       (random (random-from 99)))
+  (times (* 300 scale)
+    (lambda (i)
+      (let* ((k (random 6)) (t (vector-ref threads k)))
+        (thread-terminate! t)
+        (vector-set! threads k (new (+ i 10)))
+        (if (= 0 (random 3)) (thread-sleep! 1e-5)))))
+  (set! go-on? #f)
+  (check "owners are ended all the time" (list (map (lambda (t) (begin (outcome (lambda () (thread-join! t 20))) 'over)) (vector->list threads)) wrong)
+         (list '(over over over over over over) 0))
+  (check "... and then it can be locked" (if (memq (outcome (lambda () (mutex-lock! m 10))) '(#t abandoned)) 'yes 'no) 'yes))
+
+;; A time limit and a signal at the same moment: either the time was over, or it was signalled. No signal is lost: with as many signals as
+;; waits, all who were not late got one, and those that were not used are not kept.
+(let ((late 0) (signalled 0) (m (make-mutex)) (cv (make-condition-variable)) (n (* 2000 scale)) (tokens 0))
+  (let ((consumer (start (lambda ()
+          (let loop ((got 0))
+            (if (= got n) got
+                (begin
+                  (mutex-lock! m)
+                  (let wait ()
+                    (cond ((> tokens 0) (set! tokens (- tokens 1)) (mutex-unlock! m) (loop (+ got 1)))
+                          ((mutex-unlock! m cv 1e-5) (set! signalled (+ signalled 1)) (mutex-lock! m) (wait))
+                          (else (set! late (+ late 1)) (mutex-lock! m) (wait)))))))))))
+    (let ((random (random-from 5)))
+      (times n (lambda (i) (mutex-lock! m) (set! tokens (+ tokens 1)) (condition-variable-signal! cv) (mutex-unlock! m) (work (random 2000)))))
+    (check "signals and time limits" (thread-join! consumer 60 'hangs) n)))
+
+(display (if (= failures 0) "states: done" "states: FAILED")) (newline)
+(exit (if (= failures 0) 0 1))

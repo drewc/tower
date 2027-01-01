@@ -148,12 +148,14 @@
 
 (define (position-of forms) (place-text (place-of forms)))
 (define (position-of-forms forms) (place-text (place-among forms)))
-(define (place-text place) (and place (string-append (car place) ":" (number->string (cdr place)))))
+(define (place-text place) (and place (string-append (mapped-path (car place)) ":" (number->string (cdr place)))))
 
 (define (r7rs-error message form)
   (r7:raise (make-condition 'syntax
-                            (string-append (or (position-of (list form)) source-file) ": " message)
+                            (located message form)
                             (list (strip form)))))
+(define (located message form)           ; for `eval' there may be no place
+  (let ((place (or (position-of (list form)) (mapped-path source-file)))) (if (string=? place "") message (string-append place ": " message))))
 
 (define (check-form ok? form) (if (not ok?) (r7rs-error "bad syntax:" form)))
 (define (check-length form least)        ; a list of at least that many elements
@@ -224,7 +226,7 @@
   (if (<= (length args) 255)
       (let ((e (cons 'call (cons f args))))
         (if (or (var? f) (not (eq? (car f) 'global)) (not (of-the-system? (cadr f)))) (without-test e) e))
-      (list 'call '(global apply) f (fold-right (lambda (a l) (list 'prim 'cons a l)) ''() args))))
+      (list 'call '(global apply) f (arguments->list args))))
 
 ;; What declarations make of a call of this global variable, or #f: src/declare.scm.
 (define (declared-operation-r7rs g args)
@@ -340,7 +342,7 @@
 ;; name, or #f.
 (define (definition-kind x set)
   (let ((meaning (if (and (pair? x) (identifier? (car x))) (lookup (car x) set) #f)))
-    (if (and (special? meaning) (memq (special-name meaning) '(begin define declare define-syntax begin-for-syntax)))
+    (if (and (special? meaning) (memq (special-name meaning) '(begin define declare define-syntax begin-for-syntax %gambit-unit)))
         (special-name meaning)
         #f)))
 
@@ -352,14 +354,30 @@
   declared)                              ; what holds here: src/declare.scm
 (define-record procedure-form formals body source)       ; (define (f . formals) body ...)
 
+;; At top level a name can be syntax first and a variable later, or the other way round, or other syntax (5.3.1). The forms before that mean
+;; the old one, but are expanded when all the forms have been seen; so this stands among the items.
+(define-record change binding old new)   ; two meanings
+(define (binding-to-change id set syntax?) ; or #f. syntax?: will it be syntax?
+  (let ((b (own-binding (bare id) (defining-scopes id set) current-phase)))
+    (and b (or syntax? (macro? (binding-meaning b))) (defined-at-top? b) b)))
+(define (defined-at-top? b)              ; and not imported
+  (let ((meaning (binding-meaning b)) (where (binding-where b)))
+    (if (pair? meaning) (string-prefix? (module-prefix current-module) (symbol-name (cdr meaning)))
+        (and (pair? where) (pair? (car where)) (eq? (bare (caar where)) 'define-syntax)))))
+(define (change-meanings! changes meaning)
+  (for-each (lambda (c) (if (change? c) (set-binding-meaning! (change-binding c) (meaning c)))) changes))
+
 ;; Go through the forms of a body or top level, expanding macros and binding the names that are
 ;; defined. `define!`, given an identifier and a set, makes the variable. before-definition!: called before the first
 ;; definition; returns a scope to be added to all forms, or #f. Returns the items.
 (define (scan-forms forms set before-definition! define!)
+  (define top? (eq? define! define-global!))
   (let loop ((entries (map (lambda (f) (cons f set)) forms)) (items '()) (new? #t))
     (if (null? entries)
         (reverse items)
-        (let* ((entry (expand-macros (caar entries) (cdar entries))) (x (car entry)) (kind (definition-kind x (cdr entry))))
+        (let* ((entry (expand-macros (caar entries) (cdar entries))) (x (car entry)) (kind (definition-kind x (cdr entry)))
+               (unit (identity-ref gambit-unit-of (car entries) #f)))
+          (define (of-the-unit e) (if unit (identity-set! gambit-unit-of e unit)) e)         ; an entry or item that comes from this one
           (define scope (if (and new? (memq kind '(define define-syntax))) (before-definition!) #f))
           (define (with-scope set) (if scope (add-scope scope set) set))
           (define set (with-scope (cdr entry)))
@@ -368,26 +386,37 @@
               (for-each (lambda (i) (set-item-scopes! i (with-scope (item-scopes i)))) items)
               (for-each (lambda (e) (set-cdr! e (with-scope (cdr e)))) (cdr entries)))
             (loop (cdr entries) (if item (cons item items) items) #f))
-          (if (and (memq kind '(define-syntax begin-for-syntax)) (eq? define! define-global!) (= current-phase 0)) (note-syntax-form! (caar entries)))
-          (if (and (memq kind '(define define-syntax)) (eq? define! define-global!)) (check-mutable current-module x))
+          ;; define! gives the variable; or #f, if it makes id syntax
+          (define (go-on-with id syntax? define! form)
+            (let* ((b (if (and top? (pair? items)) (binding-to-change id set syntax?) #f)) (old (and b (binding-meaning b))) (v (define! id set)))
+              (if b (set! items (cons (make-change b old (binding-meaning b)) items)))
+              (go-on (and v (of-the-unit (make-item v form set declared))))))
+          (if (and (memq kind '(define-syntax begin-for-syntax)) top? (= current-phase 0)) (note-syntax-form! (caar entries)))
+          (if (and top? (memq kind '(define define-syntax))) (check-mutable current-module x))
           (case kind
             ((begin)
              (check-length x 1)
-             (loop (append (map (lambda (f) (cons f set)) (cdr x)) (cdr entries)) items new?))
+             (loop (append (map (lambda (f) (of-the-unit (cons f set))) (cdr x)) (cdr entries)) items new?))
+            ((%gambit-unit)
+             (check-length x 3)
+             (let ((e (cons (caddr x) set)))
+               (identity-set! gambit-unit-of e (gambit-unit-name (cadr x)))
+               (loop (cons e (cdr entries)) items new?)))
             ((define)
              (check-length x 3)
              (let ((target (plain (cadr x))))
                (cond ((pair? target)
                       (check-form (identifier? (car target)) x)
-                      (go-on (make-item (define! (car target) set) (make-procedure-form (cdr target) (cddr x) x) set declared)))
+                      (go-on-with (car target) #f define! (make-procedure-form (cdr target) (cddr x) x)))
                      (else
                       (check-form (and (identifier? target) (null? (cdddr x))) x)
-                      (go-on (make-item (define! target set) (caddr x) set declared))))))
+                      (go-on-with target #f define! (caddr x))))))
             ((define-syntax)
              (check-form (and (list? x) (= (length x) 3) (identifier? (cadr x))) x)
              (let ((meaning (within x (lambda () (syntax-meaning (caddr x) set current-context)))))
-               (bind! (bare (cadr x)) (defining-scopes (cadr x) set) current-phase meaning (cons x enclosing-forms)))
-             (go-on #f))
+               (go-on-with (cadr x) #t
+                 (lambda (id set) (bind! (bare id) (defining-scopes id set) current-phase meaning (cons x enclosing-forms)) #f)
+                 #f)))
             ((begin-for-syntax)
              (check-length x 1)
              (run-for-syntax (cdr x) set)
@@ -396,7 +425,7 @@
              (check-length x 1)
              (declare! (strip (cdr x)) (lambda (d) (warn-of-declaration d)))
              (loop (cdr entries) items new?))
-            (else (loop (cdr entries) (cons (make-item #f x set declared) items) new?)))))))
+            (else (loop (cdr entries) (cons (of-the-unit (make-item #f x set declared)) items) new?)))))))
 
 ;; The forms of a body stand in a place with this set, whose newest scope is that of the form around it. Does that
 ;; bind anything? Then definitions here, which may have the same names, need a scope of their own.
@@ -424,7 +453,8 @@
                       (forget-variables variables)
                       (list 'letrec bindings (make-begin body))))))))))))))
 
-(define (expand-item i) (with-declarations (item-declared i) (lambda () (expand-item-here i))))
+(define (expand-item i)
+  (within-gambit-unit (identity-ref gambit-unit-of i #f) (lambda () (with-declarations (item-declared i) (lambda () (expand-item-here i))))))
 (define (expand-item-here i)
   (let ((form (item-form i)) (v (item-variable i)))
     (if (procedure-form? form)
@@ -492,7 +522,7 @@
       (if (and (macro? meaning) (variable-transformer? (macro-value meaning)))
           (use-macro meaning x set)
           (let ((target (without-unchecked (expand-identifier (cadr x) set))) (value (expand-r7rs (caddr x) set)))
-            (cond ((var? target) (list 'set-local! target value))
+            (cond ((var? target) (set-var-sets! target 1) (list 'set-local! target value)) ; for `make-let'; count! starts anew
                   ((not (eq? (car target) 'global)) (check-form #f x))
                   ((global-of-core? (cadr target)) (r7rs-error "cannot assign to a standard procedure:" x))
                   ((and (symbol? (cadr x)) (module-fixed? current-module)) (check-mutable current-module x))      ; a macro of a library may assign its variables
@@ -536,6 +566,26 @@
 (define-special 'lambda
   (lambda (x set) (check-length x 3) (expand-procedure (cadr x) (cddr x) set x)))
 
+;; (%gambit-unit "ID" form): form belongs to the module ID, which --files may put into a file of its own (docs/SIDE-MODULES.md). At top level
+;; it stands for form, which may be a definition; else it is form's value. What counts is where the procedures are made: all lambdas in it.
+(define current-gambit-unit #f)
+(define gambit-unit-of (make-identities))       ; the source of a lambda, or a scanned entry or item -> its unit
+(define-special '%gambit-unit
+  (lambda (x set)
+    (check-length x 3)
+    (within-gambit-unit (gambit-unit-name (cadr x)) (lambda () (expand-r7rs (caddr x) set)))))
+(define (gambit-unit-name x)                   ; the ID as the back end has it from --files: bytes
+  (let ((id (strip x)))
+    (check-form (text? id) x)
+    (text->utf8 id)))
+(define (within-gambit-unit unit f)
+  (if (not unit) (f)
+      (let ((outside current-gambit-unit))
+        (set! current-gambit-unit unit)
+        (let ((e (f)))
+          (set! current-gambit-unit outside)
+          e))))
+
 (define (expand-procedure formals body set x)
   (let loop ((l (plain formals)) (ids '()))
     (cond ((pair? l)
@@ -546,13 +596,14 @@
            (let* ((ids (reverse (if (null? l) ids (cons l ids)))) (inside (add-scope (new-scope) set)) (vars (bind-variables! ids inside x))
                   (e (with-inlining (expand-r7rs-body body inside (pair? ids) x))))
              (forget-variables vars)
-             (list 'lambda #f vars (not (null? l)) e
-                   ;; What debuggers see: the position, and the source without the body.
-                   (append (list (position-of (cons x (plain body))) 'lambda (strip formals)) (if keep-source? (core-source (strip body)) '(...)))))))))
+             ;; What debuggers see: the position, and the source without the body.
+             (let ((source (append (list (position-of (cons x (plain body))) 'lambda (strip formals)) (if keep-source? (core-source (strip body)) '(...)))))
+               (if current-gambit-unit (identity-set! gambit-unit-of source current-gambit-unit))
+               (list 'lambda #f vars (not (null? l)) e source)))))))
 (define keep-source? #f)                 ; for the REPL and the debugger
 (define-special 'case-lambda             ; see `case-procedure' in expand.scm
   (lambda (x set)
-    (check-length x 1)
+    (check-length x 1)                   ; there may be no clause at all: 4.2.9
     (case-procedure (map (lambda (clause) (let ((c (plain clause))) (check-length c 2) (expand-procedure (car c) (cdr c) set x))) (cdr x))
                     (cons (position-of (cons x (cdr x))) (if keep-source? (core-source (strip x)) '(case-lambda ...))))))
 
@@ -592,7 +643,23 @@
                  (values (map (lambda (v b) (expand-value v (cadr b) set)) vars bindings))
                  (body (expand-r7rs-body (cddr x) inside (pair? vars) x)))
             (forget-variables vars)
-            (if (null? bindings) body (list 'let (map list vars values) body)))))))
+            (if (null? bindings) body (make-let (map list vars values) body)))))))
+
+;; A `let' whose body has been expanded, so we know which variables it assigns. Each time that the body is entered, they are new ones (4.1.4),
+;; also if a continuation captured in one of the values enters it again. The evaluator and the compiler make each variable when its value is
+;; there: so an assigned one, followed by a value that contains a call, is made of a temporary variable, inside. src/optimize.scm does the same
+;; for procedures that it inlines (finish-let).
+(define (make-let bindings body)
+  (define (set? b) (> (var-sets (car b)) 0))
+  (define (calls? e) (and (pair? e) (not (memq (car e) '(quote lambda global))) (or (eq? (car e) 'call) (any calls? e))))
+  (if (or (null? (cdr bindings)) (not (any set? bindings)))
+      (list 'let bindings body)
+      (let loop ((l (reverse bindings)) (calls-later? #f) (outside '()) (inside '()))
+        (cond ((null? l) (list 'let outside (if (null? inside) body (list 'let inside body))))
+              ((and calls-later? (set? (car l)))
+               (let ((new (new-var (var-name (caar l)))))
+                 (loop (cdr l) #t (cons (list new (cadar l)) outside) (cons (list (caar l) new) inside))))
+              (else (loop (cdr l) (or calls-later? (calls? (cadar l))) (cons (car l) outside) inside))))))
 
 (define (check-bindings-r7rs l x)
   (let ((l (plain l)))
@@ -603,15 +670,34 @@
              b))
          l)))
 
-(define (expand-letrec-r7rs x set)
+(define (expand-letrec-r7rs make x set)
   (check-length x 3)
   (let* ((bindings (check-bindings-r7rs (cadr x) x)) (inside (add-scope (new-scope) set)) (vars (bind-variables! (map car bindings) inside x))
          (values (map (lambda (v b) (expand-value v (cadr b) inside)) vars bindings))
          (body (expand-r7rs-body (cddr x) inside (pair? vars) x)))
     (forget-variables vars)
-    (if (null? bindings) body (list 'letrec (map list vars values) body))))
-(define-special 'letrec expand-letrec-r7rs)
-(define-special 'letrec* expand-letrec-r7rs)
+    (if (null? bindings) body (make (map list vars values) body))))
+(define (letrec-in-order bindings body) (list 'letrec bindings body)) ; the core's letrec is letrec*
+(define-special 'letrec* (lambda (x set) (expand-letrec-r7rs letrec-in-order x set)))
+;; The report's letrec (4.2.2) computes all values before any variable gets one. One can see that if a continuation captured in
+;; one value is called later: the others must not change. It matters if two or more values are neither procedures nor constants.
+;; Usually they do not refer to the variables, so a `let' around the procedures will do. Otherwise, they are assigned.
+(define-special 'letrec
+  (lambda (x set)
+    (define (simple? b) (and (pair? (cadr b)) (memq (caadr b) '(lambda quote))))
+    (define (refers? x vars)
+      (if (pair? x) (and (not (eq? (car x) 'quote)) (or (refers? (car x) vars) (refers? (cdr x) vars))) (memq x vars)))
+    (define (values-first bindings body)
+      (let ((simple (filter simple? bindings)) (others (remove simple? bindings)))
+        (cond ((or (null? others) (null? (cdr others))) (letrec-in-order bindings body))
+              ((refers? (map cadr others) (map car bindings))
+               (let ((new (map (lambda (b) (new-var (var-name (car b)))) others)))
+                 (letrec-in-order (append simple (map (lambda (b) (list (car b) ''#f)) others))
+                   (make-begin (list (list 'let (map (lambda (v b) (list v (cadr b))) new others)
+                                           (make-begin (map (lambda (v b) (list 'set-local! (car b) v)) new others)))
+                                     body)))))
+              (else (make-let others (if (null? simple) body (letrec-in-order simple body)))))))
+    (expand-letrec-r7rs values-first x set)))
 
 (define (expand-let-syntax recursive?)
   (lambda (x set)
@@ -638,7 +724,8 @@
                 (let ((path (source-path (text->utf8 name) (place-of (list x)))))
                   (if (not (there? path)) (r7rs-error (string-append "there is no file " path ":") x))
                   (read-source-file path fold? (member (let ((place (place-of (list x)))) (if place (car place) source-file)) gambit-paths))))
-              names))
+              ;; Gambit's own macros, which some programs include, are procedures here.
+              (if gambit-program? (filter (lambda (name) (not (string=? (text->utf8 name) "~~lib/_gambit#.scm"))) names) names)))
 (define (include-forms fold?)            ; they stand where the word `include' does
   (lambda (x)
     (check-form (list? x) x)
@@ -667,8 +754,13 @@
                 (cond ((and (eq? (car x) 'declare) (pair? (cdr x)) (member '(not safe) (cdr x))) (set! unsafe? #t))
                       ((memq (car x) '(c-declare c-lambda c-define-type c-initialize)) (set! c? #t)))))
   (if unsafe? (walk forms (lambda (x) (if (eq? (car x) 'for-each) (set-car! x (string->symbol "##for-each"))))))
-  ;; A file with C: what its static functions and macros are called holds only in it, see tests/gerbil/gambit-c.scm.
-  (if c? (cons (list (string->symbol "##c-module")) forms) forms))
+  ;; A file with C: what its static functions and macros are called holds only in it, see lib/gambit/gambit-c.scm.
+  ;; The names that c-lambda gives are numbered from a place of the file's own: modules that are compiled each by itself must not meet.
+  (if c? (cons (list (string->symbol "##c-module") (file-number forms)) forms) forms))
+(define (file-number forms)              ; of what the file says: files of the same name in two directories differ
+  (let* ((text (with-output-to-string (lambda () (write forms)))) (n (string-length text)))
+    (let loop ((i 0) (number 1))
+      (if (= i n) number (loop (+ i 1) (remainder (+ (* number 131) (char->integer (string-ref text i))) 1000000007))))))
 (define (read-source-file path fold? . gambit)
   (let* ((gambit? (and (pair? gambit) (car gambit) #t))
          (port (%make-input path (%open-file path 0) (make-string 4096 0) 0))
@@ -682,13 +774,13 @@
           (loop (cons (%read-next reader) forms))
           (begin (close-input-port port) (let ((forms (reverse forms))) (if gambit? (gambit-file forms) forms)))))))
 
+;; 4.3.3: like `error', so these are the message and the irritants. The message starts with the place of the macro use.
 (define-r7rs-macro 'syntax-error
   (lambda (x)
     (check-length x 2)
-    (r7rs-error (get-output-string
-                 (fold-left (lambda (port part) (%write-datum part port (not (text? part))) (write-string " " port) port)
-                            (open-output-string) (strip (cdr x))))
-                x)))
+    (let ((l (strip (cdr x))))
+      (check-form (text? (car l)) x)
+      (r7:raise (make-condition 'syntax (located (text->utf8 (car l)) x) (cdr l))))))
 
 ;; ---- Derived forms, written as procedures ----------------------------------------------------------
 
@@ -719,17 +811,18 @@
     (define (operand x name set)
       (and (pair? x) (standard? (car x) name set)
            (let ((l (plain (cdr x)))) (and (pair? l) (null? (cdr l)) (list (wrap (car l) set))))))
-    (define (nest name e depth) (list (base 'list) (constant name '()) (template (car e) '() depth)))
+    ;; (name e) in a template inside of another. The list (e) is a template, too: e can be ,@l, for no or several elements.
+    (define (nest name x set depth) (list (base 'cons) (constant name '()) (template (cdr x) set depth)))
     (define (template x set depth)
       (cond ((stx? x) (template (stx-datum x) (join set (stx-scopes x)) depth))
             ((not (or (pair? x) (vector? x))) (constant x set))
             ((vector? x) (list (base 'list->vector) (template (vector->list x) set depth)))
-            ((operand x 'unquote set) => (lambda (e) (if (= depth 1) (car e) (nest 'unquote e (- depth 1)))))
-            ((operand x 'quasiquote set) => (lambda (e) (nest 'quasiquote e (+ depth 1))))
+            ((operand x 'unquote set) => (lambda (e) (if (= depth 1) (car e) (nest 'unquote x set (- depth 1)))))
+            ((operand x 'quasiquote set) => (lambda (e) (nest 'quasiquote x set (+ depth 1))))
             ((operand (bare (car x)) 'unquote-splicing (scopes-of (car x) set))
              => (lambda (e)
                   (cond ((> depth 1)
-                         (list (base 'cons) (nest 'unquote-splicing e (- depth 1)) (template (cdr x) set depth)))
+                         (list (base 'cons) (nest 'unquote-splicing (bare (car x)) (scopes-of (car x) set) (- depth 1)) (template (cdr x) set depth)))
                         ((null? (bare (cdr x))) (car e))
                         (else (list (base 'append) (car e) (template (cdr x) set depth))))))
             ((quasi-constant? x set) (constant x set))
@@ -830,6 +923,7 @@
       (define (checked body failure) (list (base 'if) (list (base '%record?) r type) body failure))
       (check-form (and (identifier? type)
                        (every (lambda (f) (and (list? f) (<= 1 (length f) 3) (every identifier? f))) fields)
+                       (let different? ((l names)) (or (null? l) (and (not (among? (car l) (cdr l))) (different? (cdr l)))))
                        (or (not constructor) (identifier? constructor)
                            (and (list? constructor) (every (lambda (f) (among? f names)) (cdr constructor)))))
                   x)
@@ -1070,6 +1164,7 @@
 ;; The start of the names of a library's globals. A program with `eval` sets
 ;; `instance`, so that libraries loaded then from files do not touch others with the same names.
 (define instance "")
+(define module-mark "")                  ; in a side module, for the numbered names of its main module: see compile-r7rs-module
 (define (library-prefix name)
   (let ((prefix (standard-prefix name))) (if (table-has? included-libraries prefix) prefix (string-append instance prefix))))
 (define (standard-prefix name) (string-append "(" (string-join (map (lambda (x) (if (symbol? x) (symbol-name x) (number->string x))) name) " ") ")"))
@@ -1088,7 +1183,9 @@
   (cond ((refused-extension? (if (modifier? 'only) (cadr x) x)) (r7rs-error "an extension of Tower, which programs in pure R7RS (--r7rs) do not have:" x))
         ((and (modifier? 'only) (equal? (cadr x) '(tower core)))        ; it has too many names to list them
          (set! names-of-core (append (cddr x) names-of-core))
-         (map (lambda (name) (cons name (cons 'global name))) (cddr x)))
+         (map (lambda (name)            ; %gambit-unit is no procedure but a special form (modules.py writes it, lib/gambit/gambit.sld)
+                (cons name (if (eq? name '%gambit-unit) (lookup name base-scopes) (cons 'global name))))
+              (cddr x)))
         ((modifier? 'only)
          (let ((l (import-set (cadr x)))) (map (lambda (name) (entry name l)) (cddr x))))
         ((modifier? 'except)
@@ -1111,9 +1208,17 @@
   (for-each (lambda (set)
               (cond ((and (pair? set) (eq? (car set) 'for-syntax)) (at-phase (+ current-phase 1) (lambda () (import! (cdr set) module))))
                     (else
-                     (for-each (lambda (e) (bind-identifier! (car e) (module-scopes module) (cdr e))) (import-set set))
+                     (for-each (lambda (e) (bind-identifier! (car e) (module-scopes module) (program-meaning (car e) (cdr e) module))) (import-set set))
                      (if (= current-phase 0) (import-code! (imported-library set) module)))))
             sets))
+;; In a module for a program (--base): what the program defines under a name that is also a library's is what that name means in the module, as
+;; it does in the program's own forms. The program's names are main: and the name.
+(define program-own-meanings '())        ; main:name of what the program defines
+(define (program-meaning name meaning module)
+  (if (and (pair? program-own-meanings) (= current-phase 0) (string=? (module-name module) "main:") (symbol? name))
+      (let ((global (module-global name module)))
+        (if (memq global program-own-meanings) (cons 'global global) meaning))
+      meaning))
 (define (imported-library set)           ; or #f, for a standard one
   (if (and (memq (car set) '(only except prefix rename)) (pair? (cdr set)) (pair? (cadr set)))
       (imported-library (cadr set))
@@ -1150,6 +1255,7 @@
     (set-module-library! module library)
     (for-each declaration (cddr x))
     (let ((items (expand-top-level (reverse body) module)))
+      (warn-of-second-definitions items (library-prefix name))
       (table-set! library-exports name
                   (map (lambda (e)
                          (cons (cadr e)
@@ -1162,6 +1268,18 @@
       (table-set! libraries (library-prefix name) library)
       library)))
 
+;; In a program a second definition is an assignment (R7RS 5.3.1). In a library it is a mistake, but not one that has to stop anybody: the last one counts.
+(define (warn-of-second-definitions items prefix)
+  (define places (make-table))
+  (for-each (lambda (i)
+              (match i
+                (('define g e)
+                 (let ((place (match e (('lambda _ _ _ _ (position . _)) (if (string? position) position #f)) (_ #f))))
+                   (if (table-has? places g) (warn place "a second definition, in a library, of" (string->symbol (substring (symbol->string g) (string-length prefix) (string-length (symbol->string g))))))
+                   (table-set! places g #t)))
+                (_ #f)))
+            items))
+
 ;; ---- Top level -----------------------------------------------------------------------------------------------
 
 ;; Expand the forms of a library or program. Returns a list of core expressions
@@ -1171,11 +1289,16 @@
   (in-module module (lambda () (expand-definitions forms (module-scopes module)))))
 (define (note-item! item module) (void)) ; for the debugger, which may expand it again
 (define (expand-definitions forms set)
-  (map (lambda (item)
-         (let ((e (expand-item item)))
-           (if (and keep-source? (item-variable item)) (note-item! item current-module))
-           (if (item-variable item) (list 'define (item-variable item) e) e)))
-       (scan-forms forms set (lambda () #f) define-global!)))
+  (define (expand item)
+    (let ((e (expand-item item)))
+      (if (and keep-source? (item-variable item)) (note-item! item current-module))
+      (if (item-variable item) (list 'define (item-variable item) e) e)))
+  (let ((items (scan-forms forms set (lambda () #f) define-global!)))
+    (change-meanings! (reverse items) change-old)
+    (let loop ((l items) (result '()))
+      (cond ((null? l) (reverse result))
+            ((change? (car l)) (change-meanings! (list (car l)) change-new) (loop (cdr l) result))
+            (else (loop (cdr l) (cons (expand (car l)) result)))))))
 
 ;; Defined again, or for the first time (perhaps replacing an import)? A name that
 ;; a macro has inserted is a new variable, whatever it means there.
@@ -1195,17 +1318,27 @@
   (let ((name (module-global symbol module)))
     (table-update! (module-counts module) name (lambda (n) (+ n 1)) 0)
     ;; `eval' counts on its own, from 1: it must not come to the names that the compiled program has.
-    (symbol-append symbol "~" instance (number->string (table-ref (module-counts module) name 0)))))
+    (symbol-append symbol "~" instance (if (string=? (module-name module) "main:") module-mark "") (number->string (table-ref (module-counts module) name 0)))))
 
 ;; A program written for Gambit (tower --gambit), where what is loaded later replaces what was there: docs/R7RS.md.
 (define gambit-program? #f)
 (define inherited #f)                    ; ((global . imported one) ...) for the imports that the program defines again
+;; A program read with --gambit whose files are compiled by themselves (modules): what one of them defines again of (gambit), the others
+;; must see, as in Gambit. There the definition assigns the variable of (gambit).
+(define one-namespace? #f)
 ;; Until the definition of such a name it is the imported one. A name defined twice is assigned the second time. And procedures are there
 ;; from the beginning, as in a module that Gambit compiles with (declare (block)): one may be used before its definition.
 (define (expand-gambit-program forms module)
   (set! inherited '())
   (let ((items (expand-top-level forms module)) (defined (make-table)))
     (for-each (lambda (p) (table-set! defined (car p) #t)) inherited)
+    (if one-namespace?
+        (let ((theirs (filter (lambda (p) (string-prefix? "(gambit)" (symbol->string (cdr p)))) inherited))
+              (new (make-table)))
+          (for-each (lambda (p) (table-set! new (car p) (cdr p))) theirs)
+          (set! items (replace-globals (map (lambda (x) (if (and (eq? (car x) 'define) (table-ref new (cadr x) #f)) (cons 'set-global! (cdr x)) x)) items)
+                                       new))
+          (set! inherited (remove (lambda (p) (memq p theirs)) inherited))))
     (let loop ((l items) (procedures '()) (others '()))
       (if (null? l)
           (let ((first (map (lambda (p) (list 'define (car p) (list 'global (cdr p)))) (reverse inherited))))

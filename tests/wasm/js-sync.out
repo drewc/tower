@@ -1,0 +1,21 @@
+"42 | 6" 
+3 
+buffered: "héllo? outer js-sync" 
+"1 2 3 4 9" 
+"no 1 | boom | 8" 
+"5" 
+"would block in a synchronous call | would block in a synchronous call | would block in a synchronous call | would block in a synchronous call | value 3" 
+"2" 
+"0 | 0" 
+(1 2) 
+"7" 
+done 
+"20" 
+"50" 
+"2000000 | 1000000 | 16" 
+100 1000 
+2 #f 
+"function | 36" 
+"100000" 
+"this procedure of Scheme has been released" 
+status 0

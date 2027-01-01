@@ -1,0 +1,27 @@
+"1 2 3" "3 2 1" 
+"héllo!héllo" 81 
+((2 2.5) (1 1.5) (0 0.5)) 
+1 
+"..." "BAA" 
+"inside 1 2" 
+("comes out" (7)) 
+a-symbol 
+"without-flag: a procedure of Scheme is called while the program runs: its define-host needs the flag calls-back" 
+#t #f 
+#t #f 
+7 
+2000000 "10 20 30" 
+"would block in a synchronous call" 
+"would block in a synchronous call" 
+out 
+"a callback cannot be left by a continuation" 
+42 
+42 
+42 
+42 
+"x" 
+7 
+#t 
+end 
+after-the-end 9 
+status 3

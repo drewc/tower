@@ -27,7 +27,8 @@ export TSAN_OPTIONS="suppressions=$here/../threads/tsan.supp"
 timeout 120 "$root/bin/tower" -c "$here/operations.scm" -o "$tmp/operations.c" || exit 1
 for flags in "-O2" "-O1 -DCHECK_HEAP -DBLOCK_BYTES=32768" "-O0" "-O1 -g -fsanitize=address,undefined" "-O1 -g -fsanitize=thread"; do
     case $QUICK$flags in yes-O2|-*) ;; *) continue ;; esac
-    ${CC:-gcc} -std=gnu23 -w -I"$root/runtime/c" $flags "$tmp/operations.c" "$root"/runtime/c/*.c -o "$tmp/operations" -lpthread -lm &&
+    if [ "$flags" = -O2 ]; then OPT=-O2 "$root/bin/tower" "$tmp/operations.c" -o "$tmp/operations"     # from the store of objects, if it is there
+    else ${CC:-gcc} -std=gnu23 -w -I"$root/runtime/c" $flags "$tmp/operations.c" "$root"/runtime/c/*.c -o "$tmp/operations" -lpthread -lm; fi &&
         timeout 120 "$tmp/operations" >"$tmp/out" 2>&1 || fail "operations, $flags"
 done
 timeout 120 "$root/bin/tower" run "$here/operations.scm" >"$tmp/out" 2>&1 || fail "tower run operations.scm"

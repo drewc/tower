@@ -97,7 +97,7 @@
   (define (of-code e)
     (match e
       (('lambda _ params rest? body _)
-       (let ((d (case-description body))) (if d (vector-ref d 1) (list (parameter-names params rest?)))))
+       (let ((d (case-description body))) (if d (let ((l (vector-ref d 1))) (if (%clauses? l) l (list l))) (list (parameter-names params rest?)))))
       (('global h) (if (eq? h g) #f (parameters-of h)))
       (_ 'variable)))
   (cond ((symbol-bound? g)

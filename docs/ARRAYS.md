@@ -83,7 +83,7 @@ measured. The need: something like numpy or JAX, very expressive, and as fast as
 | dimension, class and steps are known only at run time | the library: one inner loop over the last axis, chosen once for f64 and step 1; other steps go through a small buffer |
 | the getter is in a field of the array, so a call of it is unknown | macros, if maps are nested in the source; else the compiler would have to follow fields of a record just made |
 | `array-map` with all its cases is larger than `specialize-limit` (80), so no version is made for a known procedure | the compiler: a mark for such procedures |
-| src/counted.scm takes only steps that are constants, and no `if` that depends on the elements | the compiler |
+| (until 31 December 2026: src/counted.scm took only steps that are constants, and no `if` that depends on the elements) | done |
 | effects in a getter fix the order | the compiler: "does this lambda only compute?" |
 
 For an array in a variable, or from another procedure, neither macros nor inlining see the maps. Then the loop must be made where `array-map` is called, and work on pieces of rows. Notation has none

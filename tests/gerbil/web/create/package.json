@@ -1,0 +1,11 @@
+{
+  "name": "create-gerbil-web",
+  "version": "0.0.0",
+  "description": "A new web app in Gerbil: npm create gerbil-web my-app",
+  "type": "module",
+  "bin": { "create-gerbil-web": "create.mjs" },
+  "exports": { ".": "./create.mjs", "./package.json": "./package.json" },
+  "files": ["create.mjs", "template"],
+  "engines": { "node": ">=22" },
+  "private": true
+}

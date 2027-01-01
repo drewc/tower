@@ -1,0 +1,11 @@
+base 3 7 42 2 "ab" 2 
+module 42 "m" 15 "xx?" 42 "later!" 
+module-on-base 30 9 16 300 "a-b" 
+thread 18 
+shadowed the-programs 
+released #t 
+event 5 
+base-again 7 8 10 3 "ba" 3 16 
+error-base "#<text chars: \"no\"> base" 
+error-module "#<text chars: \"no\"> module" 
+error-on-base "#<text chars: \"no\"> module" 

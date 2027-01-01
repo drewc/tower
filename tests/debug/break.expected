@@ -74,7 +74,7 @@
   0 in fact (typed:2): n = 0
 1>   0 in fact (typed:2): n = 0
   1 in lambda (typed:66)
-  2 in start (lib/threads.scm:N): t = #<thread worker>
+  2 in start (lib/threads.scm:N)
 1> 2
 > error: car: not a pair: 1
 1> nothing was interrupted

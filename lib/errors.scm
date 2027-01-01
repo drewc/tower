@@ -13,6 +13,9 @@
   message       ; a string
   irritants)    ; list of objects
 
+;; Who is asked first about an exception that nobody handles, in Scheme: see lib/r7rs/control.scm
+(define %uncaught-first #f)
+(define (%set-uncaught-first! handler) (set! %uncaught-first handler))
 (define (%handlers) (%dynamic-ref 'handlers '()))
 
 ;;; ---------------------------------------------------------------- Signalling
@@ -43,12 +46,13 @@
 ;; contain all of these.)
 (define (%signal-trap op a b)
   (define (named text) (make-condition b (string-append (symbol-name b) ": " text ":") (list a)))
-  (if (and (eq? op 'deadlock) (not a)) (show-threads stderr))
+  (if (and (eq? op 'deadlock) (not a) (pair? (registry-threads %registry))) (show-threads stderr))
   (raise (cond ((fixnum? op) (named (vector-ref %operand-texts op)))
                ((record? op) (named (string-append "not of type " (symbol-name (%record-word op 1)))))
                ((string? op) (make-condition 'declaration op (if b (list a b) (list a))))      ; src/declare.scm
                ((memq op '(host-argument host-null host-overflow)) (%host-condition op a b))
                (else (make-condition (%without-prefix op) (%trap-message op a b) (%trap-irritants op a b))))))
+(define %range-size 0)                   ; of the sequence whose start or end was last refused: lib/r7rs/operands.scm
 (define %operand-texts '#())             ; R7RS programs have another, and more rules: lib/r7rs/operands.scm
 (define %more-operand-rules '())
 
@@ -147,7 +151,8 @@
           ((or (< b 0) (>= b size)) "index out of range")
           (else "not a byte, for this place")))
   (let ((rule (%operand-rule op)))
-    (cond ((string? rule) rule)
+    (cond ((and (eq? op 'apply) (list? b)) "too many arguments")     ; a list, and yet refused: WebAssembly has room for about a million
+          ((string? rule) rule)
           ((and (pair? rule) (eq? (car rule) 'two)) (cadr rule))
           ((symbol? rule)
            (if (memq op '(vector-ref vector-set!))

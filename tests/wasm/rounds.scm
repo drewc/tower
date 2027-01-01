@@ -1,0 +1,45 @@
+;; Loops whose calls are for errors are one piece in WebAssembly, and what follows a call is there a second time: the same
+;; answers, whether a round took a call or not.
+(import (scheme base) (scheme write))
+(define (opaque x) x) (set! opaque opaque)
+(define computed 0)
+(define (double! x) (set! computed (+ computed 1)) (* 2 x))
+;; The sum of v's elements, doubled; `bad' is asked for one that is no number.
+(define (total v bad)
+  (let loop ((i 0) (a 0) (f 0.5))
+    (if (< i (vector-length v))
+        (let* ((before (double! i))
+               (x (vector-ref v i))
+               (y (if (number? x) x (bad v i x)))
+               (z (if (> y 10) (- y 10) (+ y 1))))
+          (vector-set! v i z)
+          (if (> z 100) (set! computed (+ computed 1000)))
+          (loop (+ i 1) (+ a z before) (+ f 0.25)))
+        (list a f computed))))
+(define (say x) (write x) (newline))
+(define (fresh) (set! computed 0) (vector 1 'two 3 "four" 50 200 'seven 8))
+(define v (fresh))
+(say (total v (lambda (v i x) 20)))                                          ; returns: the loop goes on
+(say v)
+(set! v (fresh))
+(say (call/cc (lambda (k) (total v (lambda (v i x) (k (list 'out i x computed)))))))   ; escapes
+(say v)
+(set! v (fresh))
+(say (total v (lambda (v i x) (if (< (+ i 2) (vector-length v)) (vector-set! v (+ i 2) 1000)) 5)))     ; changes the vector
+(say v)
+(set! v (fresh))
+(say (total v (lambda (v i x) (total (vector i 'inner) (lambda (v j y) 30)) (opaque 40))))     ; calls the loop again
+(say v)
+(set! v (fresh))
+(say (guard (e (#t (list 'caught (error-object-message e) computed)))
+       (with-exception-handler (lambda (c) 7)
+         (lambda () (total v (lambda (v i x) (if (string? x) (error "a string") (raise-continuable x))))))))
+(say v)
+;; the handler makes new objects, so that the loop's values are kept through collections
+(define (long n)
+  (let ((v (make-vector n 1)) (kept '()))
+    (let loop ((i 0)) (if (< i n) (begin (if (= (remainder i 7) 3) (vector-set! v i 'x)) (loop (+ i 1)))))
+    (set! computed 0)
+    (say (total v (lambda (v i x) (set! kept (cons (make-string 100 #\a) kept)) 2)))
+    (say (length kept))))
+(long 200000)

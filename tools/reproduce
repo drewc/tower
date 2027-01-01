@@ -32,7 +32,7 @@ fi
 from_seed() {                           # compiler optimization
     name=$work/$(basename "$1")$2
     "$1" -std=gnu11 "$2" -o "$name.seed" seed/seed.c -lm 2>"$name.log" &&
-        "$name.seed" src/main.scm src/main.scm --library lib/ -o "$name.c" >>"$name.log" 2>&1 || echo "FAILED: see $name.log"
+        "$name.seed" src/main.scm --small src/main.scm --library lib/ -o "$name.c" >>"$name.log" 2>&1 || echo "FAILED: see $name.log"
 }
 running=0
 for c in "$@"; do
@@ -43,15 +43,15 @@ for c in "$@"; do
 done
 wait
 if command -v gsi >/dev/null; then
-    tests/gambit/run.scm src/main.scm src/main.scm --library lib/ -o "$work/gambit.c" >"$work/gambit.log" 2>&1
+    tests/gambit/run.scm src/main.scm --small src/main.scm --library lib/ -o "$work/gambit.c" >"$work/gambit.log" 2>&1
 fi
 
 # ---- 2. Different circumstances
 copy "$work/another/directory with a long name"
 find "$work/another" -exec touch -d '2001-02-03 04:05' {} +
-( cd "$work/a" && make -j"$jobs" build/tower-compiler ) >"$work/a.log" 2>&1
+( cd "$work/a" && make -j"$jobs" build/proved ) >"$work/a.log" 2>&1
 ( cd "$work/another/directory with a long name" &&
-  LC_ALL=tr_TR.UTF-8 TZ=Asia/Kathmandu TOWER_CORES=1 HOME=/nonexistent make build/tower-compiler ) >"$work/another.log" 2>&1
+  LC_ALL=tr_TR.UTF-8 TZ=Asia/Kathmandu TOWER_CORES=1 HOME=/nonexistent make build/proved ) >"$work/another.log" 2>&1
 
 # ---- Compare
 failed=0

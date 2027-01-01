@@ -20,6 +20,8 @@
 ** by `tower run` and the REPL; or part of the executable, whose main program is
 ** then just the library. See docs/MODULES.md.
 */
+#define _GNU_SOURCE                                           /* dlopen, RTLD_DEFAULT: an older glibc wants it said */
+
 #include "runtime.h"
 #include <dlfcn.h>
 #include <errno.h>
@@ -41,9 +43,9 @@ struct module *const modules_of_other_collector[] __asm__(OTHER_MODULES) = { 0 }
 ** program: a module that knows how many it has gets them from the end of the
 ** tables. (A program, or what is typed into the REPL, uses those at the start.)
 */
+static int types = HOST_TYPES, exports = HOST_TYPES;          /* the numbers not yet given to a module */
 static void number_host_objects(struct module *m)
 {
-    static int types = HOST_TYPES, exports = HOST_TYPES;
     if (!m->first_host_type) return;
     types -= m->host_types;
     exports -= m->host_exports;
@@ -52,16 +54,26 @@ static void number_host_objects(struct module *m)
     *m->first_host_export = exports;
 }
 
-/* Is w a symbol in the static data of m? */
+/* Is w one of the symbols of m itself? */
 static int own_symbol(struct module *m, word w)
 {
     if (!HAS_TAG(w, TAG_OBJECT)) return 0;
     word *p = UNTAG_PTR(w, TAG_OBJECT);
-    return p >= m->data && p < m->data + m->data_size && KIND_OF(w) == KIND_SYMBOL;
+    return p >= m->own && p < m->own + m->own_size;
 }
 
 /* Static symbols have a procedure as their value, or none; after `link_module', perhaps another symbol. */
 static int own_symbol_replaced(word s) { return HAS_KIND(SYMBOL_VALUE(s), KIND_SYMBOL); }
+
+static void link_words(struct module *m, word *p, word *end)
+{
+    while (p < end)
+        if (HEADER_IS_RAW(*p)) p += OBJECT_WORDS(*p);
+        else {
+            if (own_symbol(m, *p) && own_symbol_replaced(*p)) *p = SYMBOL_VALUE(*p);
+            p++;
+        }
+}
 
 static void link_module(struct module *m)
 {
@@ -72,34 +84,21 @@ static void link_module(struct module *m)
         SYMBOL_VALUE(own) = s;                          /* so that the next loop finds it */
         m->symbols[i] = s;
     }
-    for (word *p = m->data, *end = p + m->data_size; p < end; )
-        if (HEADER_IS_RAW(*p)) p += OBJECT_WORDS(*p);
-        else {
-            if (own_symbol(m, *p) && own_symbol_replaced(*p)) *p = SYMBOL_VALUE(*p);
-            p++;
-        }
+    link_words(m, m->data, m->data + m->data_size);
+    link_words(m, m->info, m->info + m->info_size);
     number_host_objects(m);
+    add_constants(m->data, m->data + m->data_size);
     m->next = modules;
     __atomic_store_n(&modules, m, __ATOMIC_RELEASE);
 }
 
-/* For the collector. */
-void visit_modules(void (*visit)(word *start, word *end))
-{
-    for (struct module *m = modules; m; m = m->next) {
-        visit(m->data, m->data + m->data_size);
-        visit(m->symbols, m->symbols + m->symbols_size);
-    }
-}
-
-#ifdef GENERATIONAL
-/* The values of all symbols that modules mention, their own among them. The symbols do not move. */
+/* For the collector: the values of the modules' own symbols. All others that they mention belong to somebody else, who shows them. (A symbol itself
+** never moves, unless `make-symbol' has made it.) The constants: see add_constants. */
 void visit_module_values(void (*visit)(word *))
 {
     for (struct module *m = modules; m; m = m->next)
-        for (long i = 0; i < m->symbols_size; i++) visit(&SYMBOL_VALUE(m->symbols[i]));
+        for (word *s = m->own; s < m->own + m->own_size; s += 1 + SYMBOL_FIELDS) visit(s + 1);
 }
-#endif
 
 /* For inspect.c. */
 const struct code_info *find_module_code(word code)
@@ -141,6 +140,72 @@ SEGMENT(rt_end)
     JUMP0(run, FALSE);
 }
 
+/* A program built --with-modules and a module for it each have a note: lines, the first with what both must agree on (see bin/tower), then facts, as
+** note-facts in src/r7rs-compile.scm writes them. All is checked before anything of the module is linked; after that nothing can be undone. */
+#define ABI_MARK "tower-abi:"
+static char load_error[600];
+
+/* The first line of the note in the file, found without loading it, so that a file that does not fit is not loaded, and a right one of the same
+** name can be later. NULL if it has none. */
+static const char *abi_in_file(const char *path)
+{
+    static char line[100];
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    char *bytes = size > 0 ? malloc(size) : NULL;
+    rewind(f);
+    const char *found = NULL;
+    if (bytes && fread(bytes, 1, size, f) == (size_t)size) {
+        char *at = memmem(bytes, size, ABI_MARK, strlen(ABI_MARK));
+        char *end = at ? memchr(at, '\n', bytes + size - at) : NULL;
+        if (end && end - at < (long)sizeof line) { memcpy(line, at, end - at); line[end - at] = 0; found = line; }
+    }
+    free(bytes);
+    fclose(f);
+    return found;
+}
+
+static const char *check_abi(const char *path)
+{
+    const char *theirs = abi_in_file(path), *ours = dlsym(RTLD_DEFAULT, "tower_host_note");
+    if (!theirs) return NULL;                               /* not such a module: `tower run' and the REPL load others */
+    if (!ours) return "this program was not built for loadable modules: see tower --with-modules";
+    size_t n = strlen(theirs);
+    if (!strncmp(ours, theirs, n) && ours[n] == '\n') return NULL;
+    snprintf(load_error, sizeof load_error, "%s was compiled for %s, this program is %.*s", path, theirs, (int)strcspn(ours, "\n"), ours);
+    return load_error;
+}
+
+static const char *check_facts(const char *path, const char *note)
+{
+    const char *ours = dlsym(RTLD_DEFAULT, "tower_host_note");
+    for (const char *line = strchr(note, '\n'); line && line[1]; line = strchr(line + 1, '\n')) {
+        size_t n = strcspn(line + 1, "\n") + 2;             /* with the newlines on both sides */
+        char *fact = strndup(line, n);
+        if (!fact) return "out of memory";
+        int has = strstr(ours, fact) != NULL;
+        if ((fact[1] == 'l') != has) {
+            int skip = strncmp(fact + 3, "main:", 5) ? 0 : 5;
+            snprintf(load_error, sizeof load_error, "%s does not fit this program: %s %.*s", path,
+                     fact[1] == 'l' ? "it lacks, or has another, library" : fact[1] == 'v' ? "it assigns what the module uses of the library," : "both define",
+                     (int)(n - 4) - skip, fact + 3 + skip);      /* main: is the program's own */
+            free(fact);
+            return load_error;
+        }
+        free(fact);
+    }
+    return NULL;
+}
+
+static int linked(const struct module *m)
+{
+    for (const struct module *other = modules; other; other = other->next)
+        if (other == m) return 1;
+    return 0;
+}
+
 /* (%load-module path): link the modules in a shared object. A list of procedures to
 ** call, in this order, to run them; or a symbol saying what went wrong. */
 SEGMENT(rt_load_module)
@@ -148,7 +213,15 @@ SEGMENT(rt_load_module)
     POLL(rt_load_module, 1);
     char *path = c_string(a1);
     if (!path) TRAP(FALSE, intern("%load-module", 12, &vm), a1, FALSE);
+    const char *wrong = check_abi(path);
+    if (wrong) { free(path); RETURN(intern(wrong, strlen(wrong), &vm)); }
     void *library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+    const char *note = library ? dlsym(library, "tower_module_note") : NULL;
+    if (note && (wrong = check_facts(path, note))) {
+        dlclose(library);
+        free(path);
+        RETURN(intern(wrong, strlen(wrong), &vm));
+    }
     free(path);
     struct module *const *first = library ? dlsym(library, NAME_OF(linked_modules)) : NULL;
     if (library && !first && dlsym(library, OTHER_MODULES)) {
@@ -162,7 +235,15 @@ SEGMENT(rt_load_module)
     long count = 0;
     while (first[count]) count++;
     POLL_MORE(rt_load_module, 1, 4 * count);                /* if we start again, nothing has happened yet */
-    for (long i = 0; i < count; i++) link_module(first[i]);
+    int more_types = 0, more_exports = 0;
+    for (long i = 0; i < count; i++)
+        if (!linked(first[i]) && first[i]->first_host_type) { more_types += first[i]->host_types; more_exports += first[i]->host_exports; }
+    if (more_types >= types || more_exports > exports) {
+        static const char full[] = "the modules have too many host types or procedures for the host";
+        RETURN(intern(full, sizeof full - 1, &vm));
+    }
+    for (long i = 0; i < count; i++)                        /* somebody may load the same file again: then it only runs again */
+        if (!linked(first[i])) link_module(first[i]);
     word all = NIL;
     while (count-- > 0) {
         word run;
@@ -198,6 +279,7 @@ static void remove_directory(struct directory *d)
 {
     if (d->removed || d->owner != getpid()) return;         /* replay.c makes copies of the process */
     d->removed = 1;
+    if (rmdir(d->path) == 0) return;                        /* as a rule it is empty by now, see with-directory in src/run.scm */
     pid_t child = vfork();
     if (child == 0) {
         execl("/bin/sh", "sh", "-c", "rm -rf -- \"$0\" 2>/dev/null || { sleep 1; rm -rf -- \"$0\"; }", d->path, (char *)0);

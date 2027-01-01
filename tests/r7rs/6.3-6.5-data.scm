@@ -91,4 +91,16 @@
 (check (string=? "K. Harper, M.D." (symbol->string (string->symbol "K. Harper, M.D."))) => #t)
 (check (symbol->string 'λéx) => "λéx")
 (check (string-length (symbol->string 'λéx)) => 3)
+;; Constants that a running program has to make (src/r7rs-compile.scm): strings in them, circles, parts that are there twice.
+(define (shared) '(#0=(1 "s") #0# #1="same" #1#))
+(check (shared) => '((1 "s") (1 "s") "same" "same"))
+(check (eq? (car (shared)) (cadr (shared))) => #t)
+(check (eq? (shared) (shared)) => #t)
+(define circle '#0=(1 "a" . #0#))
+(check (list (car circle) (cadr circle) (eq? circle (cddr circle))) => '(1 "a" #t))
+(define ring '#0=#(#0# "v" (#1=#(4) . #1#)))
+(check (list (eq? ring (vector-ref ring 0)) (vector-ref ring 1) (eq? (car (vector-ref ring 2)) (cdr (vector-ref ring 2)))) => '(#t "v" #t))
+(check '("x" sym #\c #(1 "two" (3 . "four")) 1.5 123456789012345678901234567890 1/3 #u8(1 2 3) () #t)
+  => (list (string #\x) (string->symbol "sym") #\c (vector 1 (string #\t #\w #\o) (cons 3 "four")) 1.5 (+ (* 12345678901234567890 10000000000) 1234567890) (/ 1 3) (bytevector 1 2 3) '() #t))
+
 (finish)

@@ -39,7 +39,7 @@
 (define (%r7-skip-blanks r)
   (let* ((port (reader-port r)) (b (or (%skip-spaces! port) (%peek port 0))) (next (if (eq? b 35) (%peek port 1) 0)))
     (define (again) (%r7-skip-blanks r))
-    (cond ((eq? b 59) (%skip-line port) (again))
+    (cond ((eq? b 59) (%skip-comment-line port) (again))
           ((%blank? b) (again))         ; after a refill
           ((eq? next 124) (%skip-block port) (again))
           ((eq? next 59)
@@ -56,6 +56,11 @@
   (let ((b (%peek port 2)))
     (or (eq? b 102) (and (eq? b 110) (eq? (%peek port 4) 45))
         (and (memv b '(47 32)) (equal? (%position port) '(1 . 1))))))
+
+;; 7.1.1: a comment ends at a newline, a return, or both. The core knows newlines only.
+(define (%skip-comment-line port)
+  (let* ((n (%line-length port 0)) (pos (input-port-pos port)) (return (%find-byte (input-port-buffer port) 13 pos (+ pos n)))) ; %line-length can move the buffer
+    (%advance! port (if return (- return pos) n))))
 
 (define (%read-directive r)
   (let* ((port (reader-port r)) (start (%position port)))
@@ -83,7 +88,7 @@
            (%r7-read-prefixed r 2 'unquote-splicing)
            (%r7-read-prefixed r 1 'unquote)))
       ((34) (%bytes->text (%read-quoted r 34 %in-string)))
-      ((124) (%read-barred r))
+      ((124) (%read-bar-symbol r))
       ((35) (%r7-read-hash r))
       ((41) (%syntax-error port (%position port) "unexpected )"))
       ((93) (%syntax-error port (%position port) "unexpected ]"))
@@ -118,7 +123,7 @@
         (%string->keyword (utf8->text (%folded r (substring token 0 n))))
         (%make-symbol r token))))
 ;; |symbol|. Gambit takes |foo|: for a keyword, and |foo:| for a symbol.
-(define (%read-barred r)
+(define (%read-bar-symbol r)
   (let ((name (%read-quoted r 124 %in-symbol)) (port (reader-port r)))
     (cond ((and (eq? (reader-gambit? r) #t) (eq? (%peek port 0) 58))
            (%skip! port)
@@ -147,6 +152,12 @@
   (let loop ((last head))
     (let ((b (next)))
       (cond ((eq? b close))
+            ;; Gambit reads (. x) as a list of the symbol named "." and x.
+            ((and (eq? b 46) (eq? last head) (eq? (reader-gambit? r) #t) (%at-delimiter? port 1))
+             (%skip! port)
+             (let ((pair (cons (string->symbol ".") '())))
+               (set-cdr! last pair)
+               (loop pair)))
             ((and (eq? b 46) (%at-delimiter? port 1) (not (eq? last head)))
              (%skip! port)
              (set-cdr! last (%r7-read-datum r (next)))
@@ -185,6 +196,8 @@
                    ((%named-special (string->symbol name)))
                    (else (bad token)))))
           ((and gambit (eq? b 60) (eq? (%peek port 2) 60)) (%read-here r))
+          ;; A box, which Gerbil's compiled code has as a constant: the form (|#&| datum), which (gambit-syntax) makes a box of.
+          ((and gambit (eq? b 38)) (%r7-read-prefixed r 2 (string->symbol "#&")))
           ((and (eq? gambit 'literal) (eq? b 58)) (%advance! port 2) (%string->keyword (%bytes->text (%read-quoted r 34 %in-string))))
           ((and gambit (memv b '(35 37 58))) (%r7-name r (%take port (%token-size port)))) ; ##car #%app #:key, symbols for Gambit
           (else
@@ -317,7 +330,8 @@
 
 ;;; ---------------------------------------------------------------- Labels
 
-;; #n=datum or #n#
+;; #n=datum or #n#. Has any been read? Then the compiler looks for shared parts of constants: `literal' in src/r7rs-compile.scm.
+(define %labels-read? #f)
 (define (%read-label r bad)
   (define port (reader-port r))
   (define digits (let loop ((k 1)) (if (<= 48 (%peek port k) 57) (loop (+ k 1)) k)))
@@ -328,8 +342,10 @@
     (cond ((and (eq? b 35) known) (cdr known))
           ((and (eq? b 61) (not known) (>= (%r7-skip-blanks r) 0))
            (let* ((hole (make-placeholder #f)) (entry (cons n hole)))
+             (set! %labels-read? #t)
              (set-reader-labels! r (cons entry (reader-labels r)))
              (let ((x (%r7-read-datum r (%peek port 0))))
+               (if (eq? x hole) (bad (string-append "#" (number->string n) "= stands for itself")))
                (set-cdr! entry x)
                (%fill-holes! x hole x)
                x)))

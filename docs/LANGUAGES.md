@@ -49,6 +49,7 @@ $ tower run --core which.scm
 | `(tower declare)` | `(declare (not safe))`, `assume`, `the` | yes | [HINTS](HINTS.md) |
 | `(tower syntax)` | macros that are procedures: `syntax-case`, `define-macro` and more | yes | [R7RS](R7RS.md#tower-syntax) |
 | `(tower host)` | C in the program, and calls from C | yes | [HOST](HOST.md) |
+| `(tower vectors)` | `each`, `each!`, `sum`: expressions about whole vectors of flonums | no | [VECTORS](VECTORS.md) |
 | `(tower time)` | `(time e)` | yes | [REPL](REPL.md#measure) |
 | `(tower schedules)` | checks under all schedules, with `tower explore` | no | [REPLAY](REPLAY.md) |
 | `(tower specialize)` | the names only: nothing is specialized in Scheme programs yet | no | [SPECIALIZE](SPECIALIZE.md) |

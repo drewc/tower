@@ -1,0 +1,6 @@
+tower: a call from JavaScript, which cannot wait, needs cold-one of the second file, which is not there yet
+tower: a call from JavaScript, which cannot wait, needs condition->string of the second file, which is not there yet
+"the cold part of the program is not there yet, and a procedure that JavaScript calls during a call cannot wait for it; needed by: \"cold-one\""
+300
+"80"
+status 0

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the examples of docs/TUTORIAL.md, docs/REPL.md and docs/LANGUAGES.md, and compare what they print with the text.
+"""Run the examples of docs/TUTORIAL.md, docs/REPL.md, docs/LANGUAGES.md, docs/COMPILER-LIBRARY.md and docs/VECTORS.md, and compare what they print with the text.
 
     run.py [NAME.md]           check all, or this one
     run.py --show NAME.md      print the text with what the examples really print
@@ -19,8 +19,8 @@ import os, pty, re, select, shutil, signal, subprocess, sys, tempfile, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-TEXTS = ["TUTORIAL.md", "REPL.md", "LANGUAGES.md"]
-FOR_USERS = "COMPLEX DEBUGGING HINTS HOST LANGUAGE LIBRARY LOWLEVEL MODULES NUMBERS PROJECTS R7RS REGEXP REPL REPLAY SPECIALIZE TUTORIAL"      # each says in its third line which language it is about
+TEXTS = ["TUTORIAL.md", "REPL.md", "LANGUAGES.md", "COMPILER-LIBRARY.md", "VECTORS.md"]
+FOR_USERS = "COMPILER-LIBRARY COMPLEX DEBUGGING HINTS HOST LANGUAGE LIBRARY LOWLEVEL MODULES NUMBERS PROJECTS R7RS REGEXP REPL REPLAY SPECIALIZE TUTORIAL VECTORS"      # each says in its third line which language it is about
 PROMPT = re.compile(r"(?:^|\n)(\d*> )$")
 INPUT = re.compile(r"(\d*> )(.*)")
 LIMIT = 300                                       # seconds; much, for busy machines

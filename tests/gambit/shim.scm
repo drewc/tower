@@ -207,6 +207,7 @@
 (define (u#symbol-bound? s) (bound? (user-var s)))
 (define (u#symbol-value s) (if (u#symbol-bound? s) (##global-var-ref (user-var s)) (trap 'unbound s #f)))
 (define (u#set-symbol-value! s v) (##global-var-set! (user-var s) v) (void))
+(define u#%set-variable! u#set-symbol-value!)
 (define u#string->symbol string->symbol)
 (define u#make-symbol string->uninterned-symbol)
 
@@ -280,6 +281,7 @@
 ;; ---- Dynamic state: one word, saved and restored by continuations ------------------
 (define dynamic '())
 (define (u#%dynamic) dynamic)
+(define (u#%dynamic-binding key) (assq key dynamic))
 (define (u#%thread) #f)
 (define (u#%terminal? fd) #f)
 (define (u#%edit-terminal fd on?) #f)

@@ -30,7 +30,7 @@ programs="types callbacks threads" variants="plain checked addresses races"
 for program in $programs; do
     timeout 600 "$root/bin/tower" -c "$here/$program.scm" -o "$tmp/$program.c" || exit 1
     rm -f "$tmp/plain" "$tmp/checked" "$tmp/addresses" "$tmp/races"
-    variant plain "-O2" &
+    OPT=-O2 "$root/bin/tower" "$tmp/$program.c" -o "$tmp/plain" &       # from the store of objects, if it is there; the others are for one gcc
     [ "$QUICK" ] || variant checked "-O1 -DCHECK_HEAP -DBLOCK_BYTES=32768" &
     [ "$QUICK" ] || variant addresses "-O1 -g -fsanitize=address,undefined" &
     [ "$QUICK" ] || variant races "-O1 -g -fsanitize=thread" &

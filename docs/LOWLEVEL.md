@@ -7,7 +7,7 @@ loads and stores. It has the same syntax, the same macros and the same compiler.
 checks a type or fails. Parts of the runtime can be written in it once, instead of once for each host.
 
 This is a prototype. Strings (`lib/low.scm`), UTF-8, characters, tokens and short numbers in the buffers of ports for R7RS
-(`lib/r7rs/utf-8.scm`, `lib/r7rs/buffers.scm`), the shortest digits of flonums (`lib/r7rs/decimals.scm`), the inner loops of large integers
+(`lib/r7rs/utf-8.scm`, `lib/r7rs/buffers.scm`), the shortest digits of flonums (`lib/decimals.scm`), the inner loops of large integers
 (`lib/digit-loops.scm`, `lib/digit-transforms.scm`) and a small virtual machine (`examples/vm.scm`) use it.
 
 ## In one example
@@ -102,12 +102,12 @@ operation on words. So a raw word cannot get into a frame, a closure or a heap o
 | operation | C | x86-64 | JavaScript |
 |---|---|---|---|
 | `+ - *` | the same, wrapping | `add sub imul` | `BigInt.asIntN(64, a + b)`, or two halves |
-| `quotient remainder` (signed; not by 0) | `/ %` | `idiv` | the same on BigInt |
+| `quotient remainder` (signed; not by 0, nor -2^63 by -1, which stops the machine or not, as it likes) | `/ %` | `idiv` | the same on BigInt |
 | `bitwise-and bitwise-or bitwise-xor` | `& \| ^` | `and or xor` | the same |
 | `shift-left shift-right unsigned-shift-right` (by 0 to 63) | `<< >>` | `shl sar shr` | the same, with `asUintN` |
 | `= < > <= >=` (signed), `unsigned<` | the same, with casts | `cmp`, `jl` or `jb` | the same, with `asUintN` |
 | `(load p) (store! p x)` | `*(word *)p` | `mov` | `memory.getBigInt64(p, true)`: a DataView |
-| `(store-value! p x)`: `store!` of what may be a pointer into the heap, `(value->word v)` | the same; with [the generational collector](GENERATIONS.md) also a mark | `mov`; `shr and movb` | the same |
+| `(store-value! p x)`: `store!` of what may be a pointer into the heap, `(value->word v)` | the same; with [the generational collector](GENERATIONS.md) also a mark, if it is a pointer | `mov`; `bt`, `shr and movb` | the same |
 | `(load-byte p) (store-byte! p x)` | `*(unsigned char *)p` | `movzx`, `mov` | `bytes[p]` |
 | `(load-double p) (store-double! p x)` | `*(double *)p` | `movsd` | `memory.getFloat64(p, true)` |
 | `(copy-bytes! to from n)` (may overlap) | `memmove` | `rep movsb`, or a loop | `bytes.copyWithin` |
@@ -132,7 +132,7 @@ one.
 
 ## Abstractions are macros
 
-`lib/low.scm` has two, and they are ordinary macros:
+`for` in `lib/low.scm` and `define-layout` in `lib/layout.scm` are two, and they are ordinary macros:
 
 ```scheme
 (for (i from to [step]) body ...)

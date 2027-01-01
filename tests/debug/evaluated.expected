@@ -18,7 +18,7 @@
   1 in for-each (lib/base.scm:N): f = #<procedure typed:19>, l = (b)
   2 in each (typed:19): l = ("a" b)
 1> > > error: vector-ref: not a vector: (1) 0
-  0 in shadow (typed:22): y = (1), x = inner
+  0 in shadow (typed:22): x = inner, y = (1)
 1> (inner (1))
 1> > > procedure without a name (x), from typed:26
   n = 5
@@ -36,6 +36,6 @@
   0 in first-of (typed:52): a = 1, l = (2 3), b = (1)
 1> (1 (1))
 1> > > error: car: not a pair: 6
-  0 in pick (typed:57): arguments = (5 6), a = 5, b = 6
+  0 in pick (typed:57): a = 5, b = 6, arguments = (5 6)
 1> (5 6)
 1> > 

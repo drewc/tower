@@ -51,7 +51,7 @@ It differs from Scheme where a compiler's own language should be simple and stri
 - Its macros are procedures on plain lists, not hygienic. Hygiene comes one level up.
 - Recursion is limited only by memory. Running out is an error that can be handled.
 
-The compiler is about 13,400 lines of this language. *(LANGUAGE.md)*
+The compiler, with the REPL, is about 19,900 lines of this language. *(LANGUAGE.md)*
 
 ## Values: one word each
 
@@ -149,13 +149,12 @@ inline word d_count_leaves(word *sp, word t_1) {
         word v_2 = d_count_leaves(sp - 2, t_3);
         if (UNLIKELY(v_2 == STOPPED)) {
             LATE_FRAME(1, f_count_leaves_r2); SAVED(1) = v_1; return STOPPED; }
-        word t_4; DIRECT_ADD(t_4, v_1, v_2, goto stop3);
+        word t_4; FIX_OP(t_4, v_1, v_2, FIX_ADD_OVERFLOWS, goto stop3);
         return t_4;
       stop3:
         STOP_RETURNING(v_2, f_count_leaves_r2, 1, v_1);
-    } else {
-        return FIX(1);
     }
+    return FIX(1);
   stop1:
     STOP_AT(f_count_leaves_slow, NOTHING, 1, t_1);
 }
@@ -169,17 +168,14 @@ The general version consists of *segments*: C functions without a C frame, which
 
 ```c
 sum_list_1_entered:
-    if (l_2 == NIL) {
-        RETURN(acc_2);
-    } else {
-        if (UNLIKELY(!(IS_PAIR(l_2)))) TRAP(...);
-        word t_1 = CDR(l_2);
-        word t_2 = CAR(l_2);
-        word t_3; ADD(t_3, acc_2, t_2, TRAP(...));
-        l_2 = t_1;
-        acc_2 = t_3;
-        goto sum_list_1;
-    }
+    if (l_2 == NIL) { RETURN(acc_2); }
+    if (UNLIKELY(!(IS_PAIR(l_2)))) TRAP(...);
+    word t_1 = CDR(l_2);
+    word t_2 = CAR(l_2);
+    word t_3; ADD(t_3, acc_2, t_2, TRAP(...));
+    l_2 = t_1;
+    acc_2 = t_3;
+    goto sum_list_1;
 ```
 
 (Shortened: the operands of `TRAP` say what failed, and with which values.) *(IR.md, DIRECT.md)*
@@ -323,7 +319,7 @@ After an error the REPL is *inside* the failed computation. Expressions can use 
 
 The repository contains no binary and no generated code. `seed/seed.c`, a simple interpreter of about 2,300 lines of C, runs the compiler on its own source. The result compiles itself again and must give the same bytes. `make reproduce` checks that every C compiler on the machine leads to the same bytes, in any directory.
 
-And Gambit can run our compiler and must write the same C as well. Two unrelated systems agree on 16 MB of output. For somebody to hide something in it, as in Ken Thompson's *Reflections on Trusting Trust*, both would have to contain the same trick. David A. Wheeler calls this diverse double-compiling.
+And Gambit can run our compiler and must write the same C as well. Two unrelated systems agree on 24 MB of output. For somebody to hide something in it, as in Ken Thompson's *Reflections on Trusting Trust*, both would have to contain the same trick. David A. Wheeler calls this diverse double-compiling.
 
 ## Where it is weak
 

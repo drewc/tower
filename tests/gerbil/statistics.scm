@@ -1,0 +1,10 @@
+;; (##process-statistics) of gambit.sld: 20 flonums, none negative, and real time goes on
+(define (churn n) (if (> n 0) (begin (make-vector 1000 0) (churn (- n 1)))))
+(define (fine? v)
+  (and (= (f64vector-length v) 20)
+       (let loop ((i 0)) (or (= i 20) (let ((x (f64vector-ref v i))) (and (flonum? x) (>= x 0.) (loop (+ i 1))))))))
+(define before (##process-statistics))
+(churn 100000)
+(define after (##process-statistics))
+(write (list (fine? before) (fine? after) (> (f64vector-ref after 2) (f64vector-ref before 2)) (> (f64vector-ref after 6) (f64vector-ref before 6))))
+(newline)

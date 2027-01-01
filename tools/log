@@ -1,3 +1,15 @@
 #!/bin/sh
-# Append a time-stamped entry to the work log:  tools/log "START something"
-cd "$(dirname "$0")/.." && printf '%s\n' "- $(date +%H:%M) $*" >> docs/WORKLOG.md      # not echo: it would obey a \c in the text
+# The work log, docs/WORKLOG.md, which has a heading for each day.
+#     tools/log "START something"          append an entry with the time, and the heading if it is the first of the day
+#     tools/log --day [2026-12-29]         show a day, by default today
+cd "$(dirname "$0")/.." || exit 1
+log=docs/WORKLOG.md today=$(date +%Y-%m-%d)
+if [ "$1" = --day ]; then
+    # A day may be there twice after a merge: show all of it
+    awk -v day="${2:-$today}" '/^## / { shown = $2 == day; found += shown } shown
+        END { if (!found) { print "nothing in the work log for " day > "/dev/stderr"; exit 1 } }' "$log"
+    exit
+fi
+[ $# -gt 0 ] || { sed -n '2,4s/^# *//p' "$0" >&2; exit 2; }
+[ "$(grep '^## ' "$log" | tail -n 1)" = "## $today" ] || printf '\n## %s\n\n' "$today" >> "$log"
+printf '%s\n' "- $(date +%H:%M) $*" >> "$log"        # not echo: it would obey a \c in the text

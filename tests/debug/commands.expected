@@ -44,8 +44,8 @@ compiled 1 procedure
     N bytes allocated
     N page faults
 3
-machine code: <f_main__other_r1>:
 machine code: <f_main__other>:
+machine code: <f_main__other_r1>:
 > nosuch is not a procedure defined here
 > compiled 3 procedures
 > 

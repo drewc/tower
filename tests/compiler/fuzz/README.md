@@ -47,6 +47,8 @@ programs that once failed are kept. When you fix a bug, add it there, reduced.
 | `r7rs-eval` | in R7RS, loaded in its REPL | the front end, macros, the library, the evaluator; 2000 programs a minute |
 | `r7rs`, `r7rs-plain`, `r7rs-run` | the same, compiled with the options of `gc`, with `-O1`, by `tower run` | wrong code for what R7RS programs do |
 | `r7rs-separate`, `r7rs-asan` | the same, by `tower -s`, with the options of `gc` and `asan`. The library is compiled only once, so this is many times faster than `r7rs` | the same |
+| `stops-1`, `-2`, `-3`, `-7`, `-31`; `r7rs-stops` | as `gc` and `r7rs`, and every nth test that can stop a direct function does (docs/DIRECT.md); use them with `--direct` | effects made twice, and values lost, where a direct function turns into segments |
+| `wasm`; `wasm-stops-1`, `-2`, `-3`, `-7`, `-31`; `r7rs-wasm`, `r7rs-wasm-stops` | compiled to WebAssembly, run by node; the same stops there. No C compiler: about as fast as `eval` | wrong code of src/backend-wasm.scm and src/direct-wasm.scm |
 
 With `--specialized`, the body of each program is inside of `(specialized ...)`, in any of these modes (docs/SPECIALIZE.md).
 `--no-callcc` leaves out programs with `call/cc`: without it, the partial evaluator dares more.
@@ -196,7 +198,7 @@ What fails is built again without the bug: if it fails then too, nothing was fou
 | stale-users | 2 of 12: 0, 6 |
 | stale-includes | 2 of 12: 2, 10 |
 | stale-headers | 7 of 48, the first is number 18 |
-| stale-options | 2 of 12: 3, 5 |
+| stale-options | 2 of 12: 3, 5 (now other options are in another directory: same-names, below) |
 | stale-objects | 1 of 12: 11 |
 | stale-lines | 1 of 12: 3 |
 | stale-constants | 2 of 12: 2, 9 |
@@ -219,25 +221,43 @@ And one is in the parts that `make` keeps: kept-options, which the test of the k
 
 ## Planted bugs: direct functions
 
-`planted.py` puts six bugs into direct functions (docs/DIRECT.md), one at a time, and runs up to 480 programs with `--direct`:
+`planted.py` puts six bugs into direct functions (docs/DIRECT.md), one at a time, and runs up to 480 programs with `--direct`. Since 31 December each is also run in mode `stops-3`,
+where every third test that can stop a direct function does:
+
+| Bug | Found with `gc` alone | With `stops-3` |
+|---|---|---|
+| late-frame | 2 of 480, the first is number 271 | 4 of 120, number 53 |
+| late-variable | 3 of 30, number 7 | 20 of 30, number 0 |
+| effects-twice | 1 of 120, number 118 | 1 of 30, number 3: `check-direct` in src/direct.scm stops the compiler |
+| calls-twice | 2 of 480, number 174 | 9 of 30, number 1: the same |
+| direct-space | no: nothing goes wrong unless more than the reserve of 1024 words is allocated at once, and no program does. `wide-tree` in `../direct.scm` does | no |
+| returned-value | 1 of 30, number 20 | 7 of 30, number 0 |
+
+Four more are in what makes doubles of parameters and results (src/doubles.scm). They are run in the modes `wide` and `wide-stops-3`, too, with blocks of 131072 bytes: in those of `gc` such functions never
+run, and then nobody finds double-untested (480 programs). With them:
 
 | Bug | Found |
 |---|---|
-| late-frame | 2 of 480, the first is number 271 |
-| late-variable | 3 of 30, the first is number 7 |
-| effects-twice | 1 of 120, number 118 |
-| calls-twice | 2 of 480, the first is number 174 |
-| direct-space | no: nothing goes wrong unless more than the reserve of 1024 words is allocated at once, and no program does. `wide-tree` in `../direct.scm` does |
-| returned-value | 1 of 30, number 20 |
+| double-untested | 11 of 30, number 8 |
+| double-stopped | 2 of 30, number 24 |
+| double-boxes-lost | 2 of 30, number 11 |
+| double-dead-way | 1 of 120, number 53, since the programs with only arithmetic ask `fixnum?`, too; none of 120 before. `asks-later` in `../doubles.scm` finds it for certain |
 
-The 60 programs of `make check` find late-variable and returned-value; the other three need longer runs. (Whether `../direct.scm`
-finds them as well was tried only for direct-space.)
+Three more are in src/direct-wasm.scm, and run in the modes `wasm` and `wasm-stops-3`:
+
+| Bug | Found |
+|---|---|
+| wasm-late-variable | 17 of 30, the first is number 0 |
+| wasm-shared-frames | 22 of 30, number 0 |
+| wasm-returned-value | 7 of 30, number 0 |
 
 ## Planted bugs: leaves
 
 Six in src/leaves.scm and what it adds to src/backend-c.scm (docs/DIRECT.md). `planted.py` hunts them with `../leaves.scm`, not with random programs: of 480, 2 found
 leaf-effects-twice, and none leaf-calls-twice. `../leaves.scm` finds all: five by a wrong answer or by not ending (leaf-space), and the C for leaf-results is refused by gcc.
 At first it missed leaf-calls-twice, leaf-loops and leaf-boxes; their cases were added then.
+
+Two in the inlining of the IR (src/inline.scm, docs/PIPELINE.md), hunted with `../in-place.scm` in the same way: in-place-captured and in-place-branches.
 
 ## Planted bugs: types of places, and raw doubles in records
 

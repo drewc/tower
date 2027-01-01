@@ -160,5 +160,6 @@
        (not (pair? (thread-pending %main-thread)))
        (%interrupt! %main-thread
          (lambda ()
-           (for-each (lambda (t) (if (not (eq? t %main-thread)) (%show-thread t stderr))) (named-threads))
+           (if (pair? (registry-threads %registry))         ; asked first, as a program without threads need not contain what follows
+               (for-each (lambda (t) (if (not (eq? t %main-thread)) (%show-thread t stderr))) (named-threads)))
            (%signal-trap 'deadlock #t #f)))))

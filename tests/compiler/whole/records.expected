@@ -1,0 +1,6 @@
+once (value value)
+(10 3 (a))
+(1 2 0 2)
+(#t "vector-ref: index out of range:")
+(#t #f #\( #t)
+#f

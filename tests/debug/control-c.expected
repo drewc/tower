@@ -12,9 +12,9 @@
 1> ,q
 > (read-line)
 ^Cerror: interrupted; ,go to go on
-  0 in %wait-for (lib/threads.scm:N): until = #f, write? = #f, fd = 0
+  0 in %wait-for (lib/threads.scm:N): fd = 0, write? = #f, until = #f
   1 in %refill! (lib/input.scm:N): port = #<input-port stdin>
-  2 in %peek (lib/input.scm:N): k = 0, port = #<input-port stdin>
+  2 in %peek (lib/input.scm:N): port = #<input-port stdin>, k = 0
   3 in read-line (lib/input.scm:N): _ = #<input-port stdin>
 1> ,go
 a line

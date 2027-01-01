@@ -33,7 +33,7 @@ mkdir -p "$tmp/home" "$tmp/src"; [ -d "$tmp/src/gerbil" ] || cp -r "$GERBIL/src/
 export OPT="${OPT:--O0}" GERBIL_PATH="$tmp/home" GERBIL_HOME="$tmp/none" GERBIL_STAGE0="$tmp/none" GERBIL_GSC=true
 
 make_gerbil() {                         # name, directory with gerbil/: its Scheme becomes the program $tmp/name. $more: further modules, their files; $with: options; $start: what it does
-    l=$2/gerbil; mkdir -p "$tmp/$1.d"; cp "$here"/gambit*.s* "$tmp/$1.d"
+    l=$2/gerbil; mkdir -p "$tmp/$1.d"
     set -- "$1"
     for m in gambit util table control system c3 mop mop-system-classes error interface hash thread readtable repl loader init; do set -- "$@" "$l/runtime/$m~0.scm"; done
     for m in ast common stx index core top module compile root stxcase bootstrap init; do set -- "$@" "$l/expander/$m~0.scm"; done

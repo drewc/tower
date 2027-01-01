@@ -349,6 +349,7 @@
                ((not (fixnum? b)) (%trap 'expt a b)) ; far too large
                ((< b 0) (%exact/ 1 (exact:expt a (%negate b))))
                (else (%reduced-ratio (%integer-power (%top a) b) (%integer-power (%bottom a) b)))))
+        ((and (eq? a 0) (ratio? b) (exact:positive? b)) 0)
         (else (expt (%flonum a 'expt) (%flonum b 'expt)))))
 
 (define (exact:expt-mod a n m)          ; a^n modulo m
@@ -414,7 +415,7 @@
 (define (exact:number->string x . radix)
   (let ((radix (%radix radix 'number->string x)))
     (cond ((%integer? x) (%integer->string x radix))
-          ((and (flonum? x) (or (eq? radix 10) (not (exact:finite? x)))) (%flonum->string x))
+          ((and (flonum? x) (or (eq? radix 10) (not (exact:finite? x)))) (%number->bytes x))
           ((flonum? x) (string-append (if (%negative-sign? x) "#i-" "#i") (exact:number->string (exact:abs (exact:exact x)) radix)))
           ((ratio? x) (string-append (%integer->string (%numerator x) radix) "/" (%integer->string (%denominator x) radix)))
           (else (%trap 'number->string x #f)))))
@@ -427,15 +428,16 @@
   (%parse-number s (%radix radix 'string->number s)))
 
 (define (%parse-number s radix)
-  (let loop ((s (%ascii-downcase s)) (radix radix) (exactness #f))
+  (let loop ((s (%ascii-downcase s)) (radix radix) (radix? #f) (exactness #f)) ; radix?: was there a prefix for it? One is allowed: 7.1.1
+    (define (prefixed s new) (if radix? #f (loop s new #t exactness)))
     (if (and (>= (string-length s) 2) (eq? (byte-ref s 0) 35))
         (let ((rest (substring s 2 (string-length s))))
           (case (string-ref s 1)
-            ((#\x) (loop rest 16 exactness))
-            ((#\d) (loop rest 10 exactness))
-            ((#\o) (loop rest 8 exactness))
-            ((#\b) (loop rest 2 exactness))
-            ((#\e #\i) (if exactness #f (loop rest radix (string-ref s 1))))
+            ((#\x) (prefixed rest 16))
+            ((#\d) (prefixed rest 10))
+            ((#\o) (prefixed rest 8))
+            ((#\b) (prefixed rest 2))
+            ((#\e #\i) (if exactness #f (loop rest radix radix? (string-ref s 1))))
             (else #f)))
         (let ((x (or (%parse-ratio s radix)
                      (cond ((not (= radix 10)) (if (member s '("+inf.0" "-inf.0" "+nan.0" "-nan.0")) (%parse-flonum s) #f))

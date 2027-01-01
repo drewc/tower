@@ -1,0 +1,16 @@
+{
+  "name": "gerbil-web",
+  "version": "0.0.0",
+  "description": "Web apps in Gerbil, compiled to WebAssembly: new, serve and build, in node or bun",
+  "type": "module",
+  "bin": { "gerbil-web": "web.mjs" },
+  "files": ["web.mjs", "gxc.mjs", "gxc-driver.ss", "gxc-paths.cjs", "runtime", "std"],
+  "dependencies": {
+    "@mighty-gerbils/tower": "0.0.0",
+    "create-gerbil-web": "0.0.0",
+    "gerbil-loader": "0.1.0",
+    "gerbil-scheme": ">=0.19.0-0"
+  },
+  "engines": { "node": ">=22" },
+  "private": true
+}

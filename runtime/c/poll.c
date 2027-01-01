@@ -10,7 +10,8 @@
 **
 ** adds the suspended thread to those waiting for fd, and returns #t; or returns
 ** #f if there is no need to wait: fd is ready, is a file on disk, or is not
-** valid, in which case the operation itself will say so. If `until` is not #f, the
+** valid, in which case the operation itself will say so. `write?` may also be 0 for #f and 1 for #t: whoever asks has just tried
+** the operation, and it would have had to wait. If `until` is not #f, the
 ** thread is also a sleeper, until then. Whoever wakes it takes it out of both places.
 **
 ** The operating system (epoll) knows which descriptors are ready. Processors that have
@@ -267,9 +268,10 @@ SEGMENT(rt_wait_for_fd)
     if (!IS_FIXNUM(a1)) TRAP(FALSE, intern("%wait-for-fd", 12, &vm), a1, a2);
     int fd = (int)UNFIX(a1);
     word until = MORE(4);
-    short events = a2 == FALSE ? POLLIN : POLLOUT;      /* the same numbers as EPOLLIN and EPOLLOUT */
+    short events = a2 == FALSE || a2 == FIX(0) ? POLLIN : POLLOUT;      /* the same numbers as EPOLLIN and EPOLLOUT */
     struct pollfd p = { .fd = fd, .events = events };
-    if (REPLAYED('f', fd < 0 || poll(&p, 1, 0) != 0)) RETURN(FALSE);
+    int tried = EPOLL && IS_FIXNUM(a2);                 /* then we need not ask first; if it is ready by now, epoll says so soon */
+    if (REPLAYED('f', fd < 0 || (!tried && poll(&p, 1, 0) != 0))) RETURN(FALSE);
 
     start_scheduler();
     lock_scheduler();

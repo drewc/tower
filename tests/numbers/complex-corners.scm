@@ -59,8 +59,8 @@
              (check 'inexact z #f z (inexact z) (inexact (make-rectangular x y)))
              (check 'sum z #f (apply + (list (apply + (list z z)) 1 (apply * (list 2 z)))) (doubled x y) (doubled x y))
              (check 'magnitude z #f
-                    (if (or (infinite? x) (infinite? y)) +inf.0
-                        (let* ((a (abs x)) (b (abs y)) (l (if (< a b) b a)) (s (if (< a b) a b))) (if (= l 0.) 0. (let ((q (/ s l))) (* l (sqrt (+ 1. (* q q))))))))
+                    (cond ((or (infinite? x) (infinite? y)) +inf.0) ((or (nan? x) (nan? y)) +nan.0) (else
+                        (let* ((a (abs x)) (b (abs y)) (l (if (< a b) b a)) (s (if (< a b) a b))) (if (= l 0.) 0. (let ((q (/ s l))) (* l (sqrt (+ 1. (* q q)))))))))
                     (apply magnitude (list z)) (magnitude (make-rectangular x y)))))
          values-of-parts values-of-parts)
 
@@ -91,7 +91,7 @@
           (map (lambda (k) (hash-table-ref/default t k #f)) (list (make-rectangular 1.5 2.) (make-rectangular 1 2) (list (+ .5+0.i .5)) 1.5-2.i 1.+2.i)))
         '(a b c #f #f))
 (expect (list (exact 1.5+2.i) (inexact 1+2i) (exact? 1.+2.i) (inexact? 1.+2.i) (exact? 1+2i) (inexact? 1+2.i)) '(3/2+2i 1.+2.i #f #t #t #t))
-(expect (map number->string (list 1.5-2.i -0.+0.i (make-rectangular 0 1.) 1e300+1e-300i)) '("1.5-2.0i" "-0.0+0.0i" "+1.0i" "1e300+1e-300i"))
+(expect (map number->string (list 1.5-2.i -0.+0.i (make-rectangular 0 1.) 1e300+1e-300i)) '("1.5-2.0i" "-0.0+0.0i" "+1.0i" "1.0e300+1.0e-300i"))
 (expect (map (lambda (z) (list (complex? z) (real? z) (number? z) (finite? z) (nan? z))) (list 1.+2.i +inf.0+2.i 1.+nan.0i)) '((#t #f #t #t #f) (#t #f #t #f #f) (#t #f #t #f #t)))
 
 ;; Loops over vectors of them (src/counted.scm): what is stored needs space, in each round.

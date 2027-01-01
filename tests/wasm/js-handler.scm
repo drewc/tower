@@ -1,0 +1,50 @@
+;;; In a page, what an event starts runs without a turn of the event loop until it waits or ends, so that nothing half made is drawn; one that
+;;; computes for long has a turn now and then. The program's start, anything elsewhere, and after a wait: turns come as js-breathe.scm has them.
+;;; So what the start asks for is answered while it computes.
+;;; What this prints is in js-handler.out: #t for what is as it should be, wherever it runs.
+(define-host (watch) void (js "globalThis.ticks = 0; const tick = () => { ticks++; globalThis.ticking = setTimeout(tick, 0); }; tick();"))
+(define-host (ticks) int (js "globalThis.ticks | 0"))
+(define-host (unwatch) void (js "clearTimeout(globalThis.ticking)"))
+(define-host (now) double (js "performance.now()"))
+(define-host (page?) bool (js "return !!globalThis.towerPage || typeof document === 'object';"))
+(define-host (later (f (function () void))) void (js "setTimeout(f, 10);"))
+(define (show . l) (for-each (lambda (x) (write x) (display " ")) l) (newline))
+;; The turns in 300 ms of computing
+(define (turns)
+  (let ((before (ticks)) (end (+ (now) 300)))
+    (let loop () (if (< (now) end) (begin (vector-length (make-vector 100 0)) (loop))))
+    (- (ticks) before)))
+;; Held: in a page a few (one each 100 ms), elsewhere many, as ever
+(define (held n) (and (> n 0) (eq? (page?) (< n 8))))
+(define (free n) (> n 8))
+(current-thread)
+(watch)
+(show 'start (free (turns)))
+(define answered #f)
+(define asked (now))
+(later (lambda () (set! answered (- (now) asked))))         ; an answer after 10 ms, while the start computes
+(turns)
+(show 'answered-in-the-start (and answered (< answered 60)))
+(sleep 0.001)
+(show 'after-a-wait (free (turns)))
+(define done (new-channel))
+(define stop #f)
+(define passes 0)
+(later (lambda ()
+         ;; other threads have their time while the handler holds the turns back
+         (define other (spawn (lambda () (let loop () (if (not stop) (begin (set! passes (+ passes 1)) (thread-yield) (loop)))))))
+         (define in-handler (turns))
+         (set! stop #t)
+         (show 'handler (held in-handler) (> passes 10))
+         (sleep 0.001)
+         (show 'handler-after-a-wait (free (turns)))
+         (channel-send! done #t)))
+(channel-receive! done)
+;; A thread that computes while the program waits has its turns
+(define spinner (spawn (lambda () (let loop () (vector-length (make-vector 100 0)) (loop)))))
+(define before (ticks))
+(sleep 0.3)
+(thread-terminate! spinner)
+(show 'spinning-thread (> (- (ticks) before) 8))
+(unwatch)
+(exit 0)

@@ -35,8 +35,9 @@
 (define (r7:output-port-open? p) (if (r7:output-port? p) (port-open? p) (%wrong 'output-port-open? "not an output port" p)))
 
 ;; The values of the parameters, without calling them.
-(define-macro (%current-input) '(%value-in-state r7:current-input-port (%dynamic) %stdin))
-(define-macro (%current-output) '(%value-in-state r7:current-output-port (%dynamic) %stdout))
+(define-macro (%dynamic-value key default) `(let ((%b (%dynamic-binding ,key))) (if %b (%cdr %b) ,default)))
+(define-macro (%current-input) '(%dynamic-value r7:current-input-port %stdin))
+(define-macro (%current-output) '(%dynamic-value r7:current-output-port %stdout))
 
 ;; The core port of p, after checking that it is what operation `who' needs.
 (define (%input p textual? who)
@@ -174,8 +175,8 @@
 
 (define (r7:read-string k . l)
   (let ((port (%input (if (pair? l) (car l) (%current-input)) #t 'read-string)))
-    (cond ((not (fixnum? k)) (%wrong 'read-string "not a length" k))
-          ((<= k 0) (make-text (make-string 0 0)))
+    (cond ((not (and (fixnum? k) (>= k 0))) (%wrong 'read-string "not a length" k))
+          ((= k 0) (make-text (make-string 0 0)))
           ((< (%peek port 0) 0) (eof-object))
           (else (%bytes->text (%read-chars port k '()))))))
 
@@ -199,20 +200,28 @@
 
 (define (r7:read-bytevector k . p)
   (let* ((b (make-string (%length k 'read-bytevector) 0)) (n (r7:read-bytevector! b (if (pair? p) (car p) (%current-input)))))
-    (if (eof-object? n) n (substring b 0 n))))
+    (cond ((eof-object? n) n) ((= n k) b) (else (substring b 0 n)))))
 
+(define (%bytes-read start i) (if (= i start) (eof-object) (- i start)))      ; at the end of the file
 (define (r7:read-bytevector! b . more)
   (let ((port (%input (if (pair? more) (car more) (%current-input)) #f 'read-bytevector!)))
     (%with-range 'read-bytevector! (if (pair? more) (cdr more) '()) (string-length (%bytes b 'read-bytevector!))
       (lambda (start end)
-        (let loop ((i start))           ; a buffer at a time
-          (cond ((and (< i end) (>= (%peek port 0) 0))
-                 (let ((n (min (- end i) (- (input-port-end port) (input-port-pos port)))))
+        (let loop ((i start))
+          (let ((n (min (- end i) (- (input-port-end port) (input-port-pos port)))))
+            (cond ((= i end) (- i start))
+                  ((> n 0)              ; what is in the buffer
                    (string-copy! b i (input-port-buffer port) (input-port-pos port) n)
                    (%advance! port n)
-                   (loop (+ i n))))
-                ((and (= i start) (< start end)) (eof-object))
-                (else (- i start))))))))
+                   (loop (+ i n)))
+                  ((and (input-port-fd port) (>= (- end i) (string-length (input-port-buffer port))))     ; as much as that, or more: not by way of the buffer
+                   (%wait-to-read port)
+                   (if (= (input-port-pos port) (input-port-end port))     ; still
+                       (let ((n (%read (input-port-fd port) b i (- end i))))
+                         (cond ((< n 0) (%file-error "cannot read file:" (input-port-name port) n)) ((= n 0) (%bytes-read start i)) (else (loop (+ i n)))))
+                       (loop i)))
+                  ((%refill! port) (loop i))
+                  (else (%bytes-read start i)))))))))
 
 ;;; ---------------------------------------------------------------- Output
 

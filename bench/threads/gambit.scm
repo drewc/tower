@@ -11,6 +11,11 @@
 (define (new-condition) (make-condition-variable))
 (define (wait-for room m) (mutex-unlock! m room) (mutex-lock! m))
 (define (signal! room) (condition-variable-signal! room))
+(define (signal-all! room) (condition-variable-broadcast! room))
+(define (send-to! t x) (thread-send t x))
+(define (receive!) (thread-receive))
+(define (receive-within! s) (thread-receive s #f))
+(define (lock-within! m s) (mutex-lock! m s))
 (define (collect!) (##gc))
 ;; Gambit has no channels. Room 0: the receiver's mailbox would do, but it belongs to a thread; so a queue, whoever takes from it.
 (define (new-post room) (vector (make-mutex) (make-condition-variable) (make-condition-variable) '() '() 0 (max 1 room)))

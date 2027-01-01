@@ -886,6 +886,7 @@ enum { INLINE, FOLDS, CHAINS, SPREAD, CONTROL };
     P(OPEN, "%open", 2, INLINE)           P(CLOSE, "%close", 1, INLINE)       \
     P(ERROR_TEXT, "%error-text", 1, INLINE)                                   \
     P(DYNAMIC, "%dynamic", 0, INLINE)     P(SET_DYNAMIC, "%set-dynamic!", 1, INLINE) \
+    P(DYNAMIC_BINDING, "%dynamic-binding", 1, INLINE)                         \
     P(THREAD, "%thread", 0, INLINE)                                         \
     P(TERMINAL, "%terminal?", 1, INLINE)                                      \
     P(BLAME, "%blame!", 1, INLINE)        P(NOTE_CALLER, "%note-caller!", 1, INLINE) \
@@ -2110,8 +2111,13 @@ static word run(word f, word args)
         acc = VOID;
         NEXT;
     case OP_SUBSTRING:                        /* string, start, end */
-        CHECK(IS_STRING(sp[-2]) && IS_FIXNUM(sp[-1]) && IS_FIXNUM(acc) && 0 <= UNFIX(sp[-1]) && UNFIX(sp[-1]) <= UNFIX(acc)
-              && UNFIX(acc) <= (sword)STRING_LENGTH(sp[-2]), sp[-2], sp[-1]);
+        CHECK(IS_STRING(sp[-2]), sp[-2], FALSE);
+        if (!(IS_FIXNUM(sp[-1]) && IS_FIXNUM(acc) && 0 <= UNFIX(sp[-1]) && UNFIX(sp[-1]) <= UNFIX(acc)
+              && UNFIX(acc) <= (sword)STRING_LENGTH(sp[-2]))) {
+            RESERVE(4);
+            b = cons(sp[-1], cons(acc, NIL));             /* as rt_substring in runtime/c/system.c */
+            CHECK(0, sp[-2], b);
+        }
         RESERVE(STRING_WORDS(UNFIX(acc) - UNFIX(sp[-1])));
         b = new_string(UNFIX(acc) - UNFIX(sp[-1]));
         memcpy(STRING_BYTES(b), STRING_BYTES(sp[-2]) + UNFIX(sp[-1]), UNFIX(acc) - UNFIX(sp[-1]));
@@ -2159,6 +2165,10 @@ static word run(word f, word args)
     case OP_THREAD:       acc = FALSE; NEXT;    /* there is only one */
     case OP_BLAME: case OP_NOTE_CALLER:  acc = VOID; NEXT;    /* for debuggers */
     case OP_SET_DYNAMIC:  dynamic = acc; acc = VOID; NEXT;
+    case OP_DYNAMIC_BINDING:
+        for (a = dynamic; IS_PAIR(a) && CAR(CAR(a)) != acc; a = CDR(a)) ;
+        acc = IS_PAIR(a) ? CAR(a) : FALSE;
+        NEXT;
     case OP_COMMAND_LINE: acc = arguments; NEXT;
     case OP_READ: case OP_WRITE: {            /* fd, string, start, count */
         sp -= 3;

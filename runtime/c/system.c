@@ -276,7 +276,7 @@ word intern(const char *bytes, size_t n, struct processor *P)
         ** read from. Then there may be such a symbol after all, and that is the one. */
         SYMBOL_HASH(s) = hash = hash_bytes(STRING_BYTES(SYMBOL_NAME(s)), n);
         insert_symbol(s);
-        add_root(&SYMBOL_VALUE(s));
+        add_root((word *)&SYMBOL_VALUE(s));
         s = *find_symbol(STRING_BYTES(SYMBOL_NAME(s)), n, hash);
     }
     pthread_mutex_unlock(&symbol_lock);
@@ -508,6 +508,53 @@ SEGMENT(rt_clock)
     RETURN(FIX(REPLAYED('c', clock_ns())));
 }
 
+/*
+** To read the clock takes 20 ns on many machines, but 1500 where Linux does not trust the counter of the processor (clocksource hpet):
+** more than all the rest of an operation with a time limit, most of which are never reached. The time of the last tick of the system can always be
+** read in 5. So that is what we use as long as a few milliseconds do not matter.
+*/
+word about_now(void)                                        /* somewhat later than now, by less than 20 ms */
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC_COARSE, &t);
+    return (word)t.tv_sec * 1000000000 + t.tv_nsec + 20000000;
+}
+
+#if defined(EXPLORE) || defined(REPLAY)                     /* there, the time is what somebody says */
+# define ROUGHLY  0
+#else
+# define ROUGHLY  1
+#endif
+
+/* (%deadline ns): the time in so many nanoseconds; if this is a second or more, up to 20 ms later, never earlier. */
+SEGMENT(rt_deadline)
+{
+    STEP(rt_deadline, 1, STEP_CLOCK, FALSE, 0, FALSE);
+#ifdef EXPLORE
+    if (EXPLORING) RETURN(explored_clock + a1);
+#endif
+    if (ROUGHLY && UNFIX(a1) >= 1000000000) RETURN(FIX(about_now()) + a1);
+    RETURN(FIX(REPLAYED('c', clock_ns())) + a1);
+}
+
+/* (%passed? time): is it that time by now? */
+SEGMENT(rt_passedP)
+{
+    STEP(rt_passedP, 1, STEP_CLOCK, FALSE, 0, FALSE);
+#ifdef EXPLORE
+    if (EXPLORING) RETURN(BOOL((sword)explored_clock >= (sword)a1));
+#endif
+    if (ROUGHLY && UNFIX(a1) > (sword)about_now()) RETURN(FALSE);        /* signed: a time before the clock began has passed */
+    RETURN(BOOL((sword)REPLAYED('c', clock_ns()) >= UNFIX(a1)));
+}
+
+/* (%any-of n): one of 0 ... n - 1, for `select', which shall not always prefer the same. (Marsaglia, Xorshift RNGs, 2003.) */
+SEGMENT(rt_any_of)
+{
+    vm.random ^= vm.random << 13, vm.random ^= vm.random >> 7, vm.random ^= vm.random << 17;
+    RETURN(FIX((vm.random >> 32) % (word)UNFIX(a1)));
+}
+
 _Thread_local struct processor vm;
 
 static int arguments_count;
@@ -548,5 +595,5 @@ int main(int argc, char **argv)
     word *sp = P->sp, *hp = P->hp;
     for (struct binding *b = __start_tower_bindings; b < __stop_tower_bindings; b++) SYMBOL_VALUE(b->symbol) = b->value;
     FRAME(0, rt_end);
-    f__main(sp, hp, FALSE, 0, 0, 0);
+    tower_run(f__main, sp, hp, FALSE, 0, 0, 0);
 }

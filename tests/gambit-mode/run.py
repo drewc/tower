@@ -5,7 +5,7 @@ labels, vectors) and lambda.scm about #!optional, #!rest and #!key, values.scm a
 interrupts.scm about (declare (not interrupts-enabled)), which Gambit compiles, too. Gambit's answers are in the .txt files,
 so Gambit is not needed; a question that Gambit refuses (a syntax error stops the whole file) is not in these files.
 vectors.scm asks the vectors of other numbers than bytes and flonums.
-Each question file is put in a temporary directory with the Gambit library (tests/gerbil/gambit*.s*) and program.scm,
+Each question file is put in a temporary directory with program.scm (the Gambit library is that of lib/gambit/),
 and the programs are compiled by Tower --gambit at the same time, with OPT=-O0.
 Accepted differences are in known.txt, as "read N answer" or "lambda N answer": the answer of ours for question N that differs from Gambit's and is accepted.
 A difference that is not there is a failure, and so is one that is there and gone. Several seconds.
@@ -13,7 +13,6 @@ A difference that is not there is a failure, and so is one that is there and gon
   run.py --wasm                    in WebAssembly, with ENGINE (default node)
   GAMBIT=directory run.py --ask    asks the Gambit there, with bin/gsc, and writes read.txt and lambda.txt: after a change"""
 import contextlib
-import glob
 import os
 import re
 import resource
@@ -74,9 +73,7 @@ def source_line(name, n):
     return "?"
 
 
-def build(name, tmp):                           # the library, the questions as qNAME.scm, the program as pNAME.scm
-    for lib in glob.glob(here + "/../gerbil/gambit*.s*"):
-        shutil.copy(lib, tmp)
+def build(name, tmp):                           # the questions as qNAME.scm, the program as pNAME.scm
     shutil.copy(here + "/" + name + ".scm", tmp + "/q" + name + ".scm")
     if name == "c":                          # Gambit has linked the other module; here it is included
         shutil.copy(here + "/cpart.scm", tmp)

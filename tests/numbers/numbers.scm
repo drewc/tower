@@ -122,6 +122,7 @@
 (check (map (lambda (r) (nan? (string->number (number->string +nan.0 r) r))) '(2 10 36)) '(#t #t #t))
 (check (map (lambda (s) (string->number s 2)) '("1.1" "1e1" "inf.0" "#i" "#i-" "#i1/0")) '(#f #f #f #f #f #f))
 (define (refuses? f) (try (lambda () (f) #f) (lambda (e) #t)))
+(check (refuses? (lambda () (arithmetic-shift 1 1000000000000000000))) #t)
 (check (filter (lambda (radix) (not (and (refuses? (lambda () (number->string 5 radix))) (refuses? (lambda () (number->string 1.5 radix)))
                                          (refuses? (lambda () (string->number "11" radix)))))) (list 1 0 -1 -2 37 10. 5/2 (expt 2 70) 'ten #f)) '())
 

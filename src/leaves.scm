@@ -49,23 +49,25 @@
 (define (dirty-if-false c dirty) (if (and (record? dirty) (eq? c dirty)) #f dirty))
 ;; And at the join j? t is what comes before it: does each jump from where something may have changed pass on the variable that says so?
 (define (dirty-at-join j params t dirty)
-  (define jumps '())                     ; (dirty argument ...)
+  (define all-jumps (make-table))        ; label -> ((dirty argument ...) ...), of all joins in t at once: to go through each again would take 2^n steps
   (define (walk t dirty)
     (case (car t)
       ((let) (walk (cadddr t) (dirty-after dirty (cadr t) (caddr t))))
       ((do) (walk (caddr t) (dirty-after dirty #f (cadr t))))
       ((if) (walk (caddr t) (dirty-if-true dirty)) (walk (cadddr t) (dirty-if-false (cadr t) dirty)))
-      ((goto) (if (eq? (cadr t) j) (set! jumps (cons (cons dirty (cddr t)) jumps))))
-      ((join) (walk (list-ref t 4) dirty) (walk (cadddr t) (dirty-at-join (cadr t) (caddr t) (list-ref t 4) dirty)))
+      ((goto) (let ((l (label-id (cadr t)))) (table-set! all-jumps l (cons (cons dirty (cddr t)) (table-ref all-jumps l '())))))
+      ((join) (walk (list-ref t 4) dirty) (walk (cadddr t) (of-jumps (cadr t) (caddr t))))
       ((call) (let ((l (leaf-callee (caddr t)))) (walk (list-ref t 4) (or dirty (and l (leaf-facts-effect? l))))))
       ((loop) (walk (list-ref t 4) (or dirty (changes? (list-ref t 4)))))))
+  (define (of-jumps j params)
+    (let ((after-change (filter car (table-ref all-jumps (label-id j) '()))))
+      (if (null? after-change) #f
+          (let loop ((l params) (i 1))
+            (cond ((null? l) #t)
+                  ((every (lambda (jump) (eq? (car jump) (list-ref jump i))) after-change) (car l))
+                  (else (loop (cdr l) (+ i 1))))))))
   (walk t dirty)
-  (let ((after-change (filter car jumps)))
-    (if (null? after-change) #f
-        (let loop ((l params) (i 1))
-          (cond ((null? l) #t)
-                ((every (lambda (jump) (eq? (car jump) (list-ref jump i))) after-change) (car l))
-                (else (loop (cdr l) (+ i 1))))))))
+  (of-jumps j params))
 ;; Has it changed nothing if it returns #f? Then after each effect it returns what is no #f.
 (define changes-by-result (make-table))  ; name -> the answer
 (define (all-or-nothing? op)
@@ -91,7 +93,7 @@
   (case (car t)
     ((let) (fails? (cadddr t)))
     ((do) (fails? (caddr t)))
-    ((tail) (and (memq (called-name (cadr t)) '(%trap error raise r7:error r7:raise)) #t))
+    ((tail) (and (let ((name (called-name (cadr t)))) (and name (one-of? name '(%trap error raise r7:error r7:raise)))) #t))
     (else #f)))
 ;; Does every way through t, a part of a leaf, end by stopping? Then it need not be started.
 (define (hopeless? t)
@@ -106,7 +108,14 @@
 (define (hopeless-arm? t dirty n) (and (can-stop? dirty n (fails? t)) (hopeless? t)))      ; for an arm of an `if'
 
 (define (plus n k) (and n k (+ n k)))
-(define (operands s) (if (atom? s) (list s) (cdr s)))
+;; The operands of s that it needs as words: doubles among them may take a box. Arithmetic on doubles takes them as they are.
+(define (operands-as-words s)
+  (cond ((atom? s) (list s)) ((or (arithmetic? (car s)) (flonum-op? (car s))) '()) (else (stored-as-words s))))
+;; Is x = s a flonum that nobody makes a word of, or is one stored as a raw double? Then it takes no box, and nothing can stop there.
+(define (stays-double? x s)
+  (let ((p (and (pair? s) (primitive (car s)))))
+    (and p (or (and (eq? (primitive-result p) 'flo) (primitive-flag? p 'pure) (or (not x) (flonum-var? x)))
+               (and (memq (car s) flonum-stores) (not (can-fail? x s)))))))
 (define (changes? t)                     ; does a leaf's t have an effect?
   (or (contains-effect? t)
       (some-part? (lambda (t) (let ((l (and (eq? (car t) 'call) (leaf-callee (caddr t))))) (and l (leaf-facts-effect? l)))) t)))
@@ -123,6 +132,11 @@
 
 ;; The leaf of a procedure, or #f.
 (define (as-leaf proc)
+  (let ((s (table-ref leaf-signatures (cadr proc) #f)))
+    (if s (holding-doubles s (lambda () (leaf-with proc s (without-dead-ways (list-ref proc 5))))) (leaf-with proc #f (list-ref proc 5)))))
+(define boxes-at-returns? #t)            ; or #f, while src/doubles.scm looks for functions that return doubles
+(define (leaf-with proc signature body)  ; signature: which parameters are doubles, and is the result one? Or #f
+  (define double-result? (or (not boxes-at-returns?) (and signature (signature-result? signature))))
   (define returns? #f)                   ; is there a way that ends?
   (define effects? #f)
   (define loops? #f)
@@ -130,51 +144,57 @@
   (define height 1)
   (define cost 0)
   (define size 0)
+  (define labels '())                    ; ((label . parameters) ...)
+  (define (label! t) (set! labels (cons (cons (cadr t) (caddr t)) labels)))
   ;; Is there a way through t on which it cannot stop where it must? Then the result is #f.
   (define (walk t dirty n)
     (define (stop-now dirty n rare?) (if (not rare?) (set! stops? #t)) (can-stop? dirty n rare?))
     (define (stop rare?) (stop-now dirty n rare?))
     (define (arm t dirty n) (if (hopeless-arm? t dirty n) (stop-now dirty n (fails? t)) (walk t dirty n)))
     (define (no-boxes? atoms) (not (and dirty (> (boxes atoms) 0))))
-    (define (fine? s) (and (no-boxes? (operands s)) (or (not (may-stop? s)) (stop #t))))
+    (define (fine? x s) (and (no-boxes? (operands-as-words s)) (or (not (impure? s)) (stays-double? x s) (stop #t))))
     (define (after x s) (if (effect? s) (set! effects? #t)) (dirty-after dirty x s))
     (define (end more) (set! returns? #t) (let ((n (plus n more))) (set! cost (and cost n (if (< cost n) n cost)))) #t)
-    (define (fine-call? l args)
+    (define (fine-call? l f args)
       (if (>= (leaf-facts-height l) height) (set! height (+ 1 (leaf-facts-height l))))
       (if (leaf-facts-effect? l) (set! effects? #t))
       (if (leaf-facts-loops? l) (set! loops? #t))
-      (and (no-boxes? args) (stop (not (leaf-facts-stops? l)))))
+      (and (no-boxes? (arguments-passed leaf-signatures f args #f)) (stop (not (leaf-facts-stops? l)))))
+    (define (no-box-after? l f x)        ; must its result become a word here? Then it may take a box
+      (or (not x) (not (or dirty (leaf-facts-effect? l))) (not (returns-double? leaf-signatures f))))
     (set! size (+ size 1))
     (case (if (<= size leaf-size) (car t) 'too-large)
       ((let) (if (ends-leaf? (caddr t)) (stop (fails? t))
-                 (and (fine? (caddr t)) (walk (cadddr t) (after (cadr t) (caddr t)) (plus n 1)))))
+                 (and (fine? (cadr t) (caddr t)) (walk (cadddr t) (after (cadr t) (caddr t)) (plus n 1)))))
       ((do) (cond ((for-segments? (cadr t)) (walk (caddr t) dirty n))
                   ((ends-leaf? (cadr t)) (stop (fails? t)))
-                  (else (and (fine? (cadr t)) (walk (caddr t) (after #f (cadr t)) (plus n 1))))))
-      ((return) (end 0) (no-boxes? (cdr t)))
+                  (else (and (fine? #f (cadr t)) (walk (caddr t) (after #f (cadr t)) (plus n 1))))))
+      ((return) (end 0) (or double-result? (no-boxes? (cdr t))))
       ((if) (if (ends-leaf-if? (cadr t)) (stop #f)
-                (and (fine? (cadr t)) (arm (caddr t) (dirty-if-true dirty) (plus n 1)) (arm (cadddr t) (dirty-if-false (cadr t) dirty) (plus n 1)))))
+                (and (fine? #f (cadr t)) (arm (caddr t) (dirty-if-true dirty) (plus n 1)) (arm (cadddr t) (dirty-if-false (cadr t) dirty) (plus n 1)))))
       ((tail) (cond ((or (exact-procedure? (cadr t)) (fails? t)) (stop #t))
-                    ((leaf-callee (cadr t)) => (lambda (l) (end (leaf-facts-cost l)) (fine-call? l (caddr t))))
+                    ((leaf-callee (cadr t)) => (lambda (l) (end (leaf-facts-cost l)) (and (no-box-after? l (cadr t) (not double-result?)) (fine-call? l (cadr t) (caddr t)))))
                     (else (stop #f))))
       ((call) (cond ((exact-procedure? (caddr t)) (stop #t))
                     ((leaf-callee (caddr t)) =>
-                     (lambda (l) (and (fine-call? l (cadddr t)) (walk (list-ref t 4) (or dirty (leaf-facts-effect? l)) (plus n (leaf-facts-cost l))))))
+                     (lambda (l) (and (no-box-after? l (caddr t) (and (cadr t) (not (flonum-var? (cadr t))))) (fine-call? l (caddr t) (cadddr t)) (walk (list-ref t 4) (or dirty (leaf-facts-effect? l)) (plus n (leaf-facts-cost l))))))
                     (else (stop #f))))
       ((join) (let ((body (list-ref t 4)))
+                (label! t)
                 (and (walk body dirty n) (walk (cadddr t) (dirty-at-join (cadr t) (caddr t) body dirty) (plus n (longest body))))))
       ((loop) (let ((body (list-ref t 4)))
                 (set! loops? #t)
-                (and (no-boxes? (cadddr t))
+                (label! t)
+                (and (not (and dirty (box-for? (caddr t) (cadddr t))))
                      (not dirty) (not (changes? body))   ; as it stops for an interrupt
                      (walk body dirty #f))))
-      ((goto) (no-boxes? (cddr t)))
+      ((goto) (not (and dirty (box-for? (cdr (assq (cadr t) labels)) (cddr t)))))
       (else #f)))
   (match proc
-    ((_ label params rest? nfree body info)
+    ((_ label params rest? nfree _ info)
      (and (not rest?)
           (<= (+ (length params) (min nfree 1)) leaf-args)
-          (not (any as-double? params))
+          (or signature (not (any as-double? params)))
           (not (exact-procedure? (list 'known label)))
           (walk body #f 0)
           returns?
@@ -190,15 +210,23 @@
         (some-part? (lambda (t) (if (callee t) (visit! (callee t))) #f) (list-ref p 5))
         (let ((l (as-leaf p))) (if l (table-set! leaf-table label l))))))
   (set! leaf-table (make-table))
-  (for-each note-library-leaf! (if for-module? library-leaves '()))
+  (for-each note-library-leaf! (if for-module? (functions-of-library 'leaves) '()))
   (set! leaf-order 1000000000)           ; all there are, but not too high ones
   (for-each (lambda (p) (table-set! bodies (cadr p) p)) procs)
   (for-each (lambda (p) (visit! (cadr p))) procs)
   (set! leaf-order #f))
 
-;; What a program that is linked with the library knows of its leaves, from a file beside the compiled library:
-;; ((label parameters height effect? loops? stops? cost) ...)
-(define library-leaves '())
+;; Anything but a pure operation that allocates nothing. More than `may-stop?' says: with only that, ways that nearly always fail are tried, too:
+;; %append2 became a leaf, for the empty list, and earley 17% slower.
+(define (impure? s)
+  (and (pair? s) (not (memq (car s) '(quote proc free self %global closure-set! cell-ref)))
+       (not (and (op-flag? (car s) 'pure) (not (op-flag? (car s) 'alloc))))))
+
+;; What a program that is linked with the library knows of its functions, from a file beside the compiled library:
+;; ((leaves (label parameters height effect? loops? stops? cost) ...) (direct (label parameters) ...))
+(define library-functions '())
+(define (functions-of-library kind) (let ((e (assq kind library-functions))) (if e (cdr e) '())))
+(define (functions-for-programs procs) (list (cons 'leaves (leaves-for-programs procs)) (cons 'direct (direct-for-programs procs))))
 (define (leaves-for-programs procs)
   (define (entry p)
     (let ((l (table-ref leaf-table (cadr p) #f)))
@@ -224,6 +252,7 @@
 ;; the leaf has an effect. Nor if it has a loop: the leaf stops for an interrupt, the test fails for the same interrupt,
 ;; and if the loop needs longer than a time slice, it would never end. So %leaf! has the test before it.
 (define leaf-repeated 100)               ; operations
+(define leaf-repeated-in-loops 1000)
 ;; The library is in every executable, though most programs use little of it. In its loops, no leaves are tried: that was no
 ;; faster, and executables 3 to 10% larger.
 (define leaf-repeated-in-library 18)
@@ -235,8 +264,8 @@
   (set! leaf-refused (if (branches? body (lambda (l) (eq? l label))) #f label))
   (let ((library? (and place (in-library? place))))
     (set! left-to-repeat (if library? leaf-repeated-in-library leaf-repeated))
-    (set! left-in-loops (if library? 0 freely-repeated)))
-  (set! leaf-fallbacks '()) (set! loop-fallbacks '()) (set! leaf-joins '()))
+    (set! left-in-loops (if library? 0 leaf-repeated-in-loops)))
+  (set! leaf-fallbacks '()) (set! leaf-joins '()))
 
 (define (try-leaves t loop?)             ; loop?: is it in a loop?
   (define (in t) (try-leaves t loop?))
@@ -250,7 +279,8 @@
      (let* ((x (cadr t)) (f (caddr t)) (args (cadddr t)) (rest (in (list-ref t 4))) (origin (cdr (cddddr t))) (leaf (if (and leaf-refused (eq? (callee t) leaf-refused)) #f (leaf-callee f)))
             (left (if leaf (left-of (if loop? left-in-loops left-to-repeat) (list-ref t 4) 1) -1)))
        (if (< left 0) (node5 'call x f args rest origin)
-           (let ((j (new-label 'after #f)) (r (new-var 'r)) (y (and x (new-var (var-name x)))) (f (cons 'known (cdr f))))
+           (let* ((j (new-label 'after #f)) (r (new-var 'r)) (y (and x (new-var (var-name x)))) (f (cons 'known (cdr f))))
+             (if (and (or (not x) (flonum-var? x)) (returns-double? leaf-signatures f)) (set-var-info! r #t))
              (if loop? (set! left-in-loops left) (set! left-to-repeat left))
              (set! leaf-fallbacks (cons f leaf-fallbacks))
              (if loop? (set! loop-fallbacks (cons f loop-fallbacks)))
@@ -277,69 +307,87 @@
 (define (named-leaf label)
   (named-in leaf-names label (lambda (label) (new-named (unique-name (string-append "l_" (procedure-c-name label))) #f))))
 (define (leaf-name label) (need! (named-leaf label)))
-(define (leaf-call-c label args) (string-append (leaf-name label) "(" (commas (map atom-c args)) ")"))
+;; The parameters of a leaf, its closure first if it has one: is each a double?
+(define (leaf-flags label args)
+  (let* ((s (table-ref leaf-signatures label #f)) (flags (if s (signature-params s) '())))
+    (append (map (lambda (i) #f) (iota (- (length args) (length flags)))) flags)))
+(define (leaf-words s) (map cdr (remove car (map cons (leaf-flags (cadr s) (cddr s)) (cddr s)))))       ; what (%leaf label a ...) passes as words
+;; As a word, or as a double. If a flonum that has a tag is wanted from a leaf that returns doubles, how: LEAF_WORD, which stops for a box, or LEAF_FLONUM, which makes one
+(define (leaf-call-c label args double? how)
+  (let* ((returns-double? (returns-double? leaf-signatures (list 'known label))) (flags (leaf-flags label args))
+         (to-test (filter var? (map cdr (filter (lambda (e) (and (car e) (not (double-atom? (cdr e))))) (map cons flags args)))))
+         (call (string-append (leaf-name label) "(" (commas (map (lambda (d a) (if d (atom-double-c a) (atom-c a))) flags args)) ")"))
+         (call (if (and returns-double? (not double?)) (string-append how "(" call ")") call)))
+    (if (null? to-test) call
+        (string-append "(" (string-join (map (lambda (a) (string-append "IS_FLONUM(" (var-c a) ")")) to-test) " && ") " ? " call " : " (if double? "STOPPED_DOUBLE" "STOPPED") ")"))))
+(define leaf-returns-double? #f)         ; the one that we write
+(define (leaf-stop-c) (if leaf-returns-double? "return STOPPED_DOUBLE" "return STOPPED"))
 
 (define (emit-leaf t dirty n)            ; dirty, n: as in `walk' above
-  (define (stop) (emit "    return STOPPED;\n"))
+  (define (stop) (emit "    " (leaf-stop-c) ";\n"))
   (case (car t)
     ((let) (if (ends-leaf? (caddr t)) (stop)
-               (begin (emit-op (cadr t) (caddr t)) (emit-leaf (cadddr t) (dirty-after dirty (cadr t) (caddr t)) (plus n 1)))))
+               (begin (emit-that (cadr t) (caddr t) (lambda () (emit-op (cadr t) (caddr t)))) (emit-leaf (cadddr t) (dirty-after dirty (cadr t) (caddr t)) (plus n 1)))))
     ((do) (cond ((for-segments? (cadr t)) (emit-leaf (caddr t) dirty n))
                 ((ends-leaf? (cadr t)) (stop))
-                (else (emit-op #f (cadr t)) (emit-leaf (caddr t) (dirty-after dirty #f (cadr t)) (plus n 1)))))
-    ((return) (emit "    return " (atom-c (cadr t)) ";\n"))
+                (else (emit-that #f (cadr t) (lambda () (emit-op #f (cadr t)))) (emit-leaf (caddr t) (dirty-after dirty #f (cadr t)) (plus n 1)))))
+    ((return) (emit "    return " (without-parentheses (if leaf-returns-double? (atom-double-c (cadr t)) (atom-c (cadr t)))) ";\n"))
     ((if)
      (let ((arm (lambda (t dirty) (let ((n (plus n 1))) (if (hopeless-arm? t dirty n) (stop) (emit-leaf t dirty n))))))
        (if (ends-leaf-if? (cadr t)) (stop)
-           (begin (emit "    if (" (condition-c (cadr t)) ") {\n") (arm (caddr t) (dirty-if-true dirty))
-                  (emit "    } else {\n") (arm (cadddr t) (dirty-if-false (cadr t) dirty)) (emit "    }\n")))))
+           (begin (emit-arm (condition-c (cadr t)) (lambda () (arm (caddr t) (dirty-if-true dirty))))
+                  (arm (cadddr t) (dirty-if-false (cadr t) dirty))))))
     ((tail call)
      (let* ((tail? (eq? (car t) 'tail)) (f (if tail? (cadr t) (caddr t))) (args (if tail? (caddr t) (cadddr t))) (l (leaf-callee f)))
        (if (or (exact-procedure? f) (fails? t) (not l)) (stop)
-           (let ((call (leaf-call-c (cadr f) (append (cddr f) args))) (x (and (not tail?) (cadr t))))
+           (let* ((x (and (not tail?) (cadr t))) (double? (if tail? leaf-returns-double? (returns-double? leaf-signatures f))) (call (leaf-call-c (cadr f) (append (cddr f) args) double? "LEAF_WORD")))
              (if tail? (emit "    return " call ";\n")
                  (let ((r (string-append "r" (number->string (next-temporary)))))
-                   (emit "    word " r " = " call ";\n"
-                         "    if (UNLIKELY(" r " == STOPPED)) return STOPPED;\n")
-                   (if x (emit "    " (declare-c x) " = " (if (flonum-var? x) (string-append "flonum_value(" r ")") r) ";\n"))
+                   (if double?
+                       (emit "    double " r " = " call ";\n"
+                             "    if (DOUBLE_STOPPED(" r ")) " (leaf-stop-c) ";\n")
+                       (emit "    word " r " = " call ";\n"
+                             "    if (UNLIKELY(" r " == STOPPED)) " (leaf-stop-c) ";\n"))
+                   (if x (emit "    " (declare-c x) " = "
+                               (cond ((and double? (not (flonum-var? x))) (string-append "UNBOXED(" r ", " (stop-c) ")")) ((and (flonum-var? x) (not double?)) (string-append "flonum_value(" r ")")) (else r)) ";\n"))
                    (emit-leaf (list-ref t 4) (or dirty (leaf-facts-effect? l)) (plus n (leaf-facts-cost l)))))))))
     ((join)
-     (let* ((j (cadr t)) (body (list-ref t 4)) (entry (cons j #f)))
+     (let* ((j (cadr t)) (body (list-ref t 4)))
        (know-label! j #f (caddr t) (cadddr t))
-       (set! inline-labels (cons entry inline-labels))
-       (for-each (lambda (p) (emit "    " (declare-c p) ";\n")) (caddr t))
-       (emit "    {\n") (emit-leaf body dirty n) (emit "    }\n")
-       (set! inline-labels (delete-entry entry inline-labels))
-       (if (cdr entry)
-           (begin (emit "  " (label-c j) ":;\n")
-                  (emit-leaf (cadddr t) (dirty-at-join j (caddr t) body dirty) (plus n (longest body)))))))
+       (emit-join j (caddr t) (lambda () (emit-leaf body dirty n))
+                  (lambda () (emit-leaf (cadddr t) (dirty-at-join j (caddr t) body dirty) (plus n (longest body)))))))
     ((loop)
      (let* ((l (cadr t)) (entry (cons l #f)))
        (know-label! l #t (caddr t) (list-ref t 4))
        (for-each (lambda (p a) (emit "    " (declare-c p) " = " (as-variable p a) ";\n")) (caddr t) (cadddr t))
        (set! inline-labels (cons entry inline-labels))
-       (let ((plan (counted-loop l (caddr t) (list-ref t 4)))) (if plan (emit-fast-rounds l (caddr t) plan (label-c l) "return STOPPED;")))
+       (let ((plan (counted-loop l (caddr t) (list-ref t 4)))) (if plan (emit-fast-rounds l (caddr t) plan (label-c l) (string-append (leaf-stop-c) ";"))))
        (emit "  " (label-c l) ":;\n")
-       (emit-rounds l (caddr t) (list-ref t 4) (lambda () (emit-leaf (list-ref t 4) dirty #f)))
+       (emit-rounds l (rounds-for-test l (caddr t) (list-ref t 4) rare?) (lambda () (emit-leaf (list-ref t 4) dirty #f)))
        (set! inline-labels (delete-entry entry inline-labels))))
     ((goto)
      (let* ((l (cadr t)) (code (cdr (assq l label-code))))
-       (set-cdr! (assq l inline-labels) #t)
-       (assign-parallel (cadr code) (cddr t))
-       (if (and (car code) (not (next-round? l))) (emit "    if (!NO_INTERRUPT) return STOPPED;\n"))
-       (emit "    goto " (round-label l) ";\n")))))
+       (when (not (comes-next? l (cddr t)))
+         (set-cdr! (assq l inline-labels) #t)
+         (assign-parallel (cadr code) (cddr t))
+         (if (and (car code) (not (next-round? l))) (emit "    if (!NO_INTERRUPT) " (leaf-stop-c) ";\n"))
+         (emit "    goto " (round-label l) ";\n"))))))
 
 (define (emit-leaf-procedure label params closure? body)
+  (let ((s (table-ref leaf-signatures label #f)))
+    (set! leaf-returns-double? (and s (signature-result? s)))
+    (if s (holding-doubles s (lambda () (emit-leaf-with label params closure? (without-dead-ways body)))) (emit-leaf-with label params closure? body))))
+(define (emit-leaf-with label params closure? body)
   (define declaration
-    (string-append "word " (named-c (named-leaf label)) "("
+    (string-append (if leaf-returns-double? "double " "word ") (named-c (named-leaf label)) "("
                    (if (and (null? params) (not closure?)) "void"
-                       (commas (map (lambda (a) (string-append "word " a)) (append (if closure? '("self") '()) (map var-c params)))))
+                       (commas (append (if closure? '("word self") '()) (map declare-c params))))
                    ")"))
   (define for-programs? (and (divided?) (table-has? linked-names label)))
   (define-inline! (named-leaf label) (string-append (if for-programs? "inline " "static inline ") declaration) (comment-text label (map var-name params))
     (lambda ()
       (set! leaf-order (leaf-facts-order (table-ref leaf-table label #f)))
-      (set! current-stop "return STOPPED")
+      (set! current-stop (leaf-stop-c))
       (emit-leaf body #f 0)
       (set! leaf-order #f)
       (set! current-stop #f)))

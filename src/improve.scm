@@ -125,30 +125,7 @@
 
 ;; What is known about variables, and how: facts.scm.
 
-;; Operations that check their operands: the types they need, and the variant
-;; that does not check them. If there is still an index to check: the variant that does not check that, either.
-(define checked-operations
-  (let ((t (make-table)))
-    (for-each (lambda (e) (table-set! t (car e) (cdr e)))
-      '((car (pair) %car) (cdr (pair) %cdr)
-        (set-car! (pair any) %set-car!) (set-cdr! (pair any) %set-cdr!)
-        (quotient (fix divisor) %fxquotient) (remainder (fix divisor) %fxremainder)
-        (bitwise-and (fix fix) %fxand) (bitwise-or (fix fix) %fxor) (bitwise-xor (fix fix) %fxxor)
-        (shift-left (fix count) %shift-left) (shift-right (fix count) %shift-right)
-        (wrap+ (fix fix) %wrap+) (wrap- (fix fix) %wrap-) (wrap* (fix fix) %wrap*)
-        (fixnum->flonum (fix) %fixnum->flonum) (flonum->fixnum (flo) #f)
-        (flsqrt (flo) %flsqrt) (flfloor (flo) %flfloor) (%need-flonum (flo any) #f)
-        (flonum-high (flo) #f) (flonum-low (flo) #f) (make-flonum (fix fix) #f)
-        (char->integer (char) #f) (integer->char (fix) #f)
-        (string-length (string) %string-length)
-        (byte-ref (string fix) %byte-ref %byte) (byte-set! (string fix fix) %byte-set! #f)
-        (vector-length (vector) %vector-length)
-        (vector-ref (vector fix) %vector-ref %element) (vector-set! (vector fix any) %vector-set! %set-element!)
-        (f64vector-length (doubles) %f64vector-length) (f64vector-ref (doubles fix) %f64vector-ref %f64-element)
-        (f64vector-set! (doubles fix flo) #f) (%f64vector-store! (doubles fix flo) %f64vector-set! %set-f64-element!)
-        (symbol-value (symbol) #f) (set-symbol-value! (symbol any) #f) (symbol-bound? (symbol) #f)
-        (symbol-name (symbol) #f) (symbol-hash (symbol) #f)))
-    t))
+;; Operations that check their operands, the types they need, and the variants without tests: `checked-operations' in checks.scm.
 
 ;; Those that never check: whoever wrote them, the library or a program after (declare (not safe)), knows that the operands have
 ;; these types and that the index is good. From here on, so do we.
@@ -186,11 +163,6 @@
       (result! (range-of-result (cadr e) (cadr s) (caddr s)) (cons (caddr e) (cdr s)))
       (specialize-op (cons (cadr e) (cdr s)))))
 
-(define type-tests
-  '((pair? . pair) (null? . null) (fixnum? . fix) (flonum? . flo) (char? . char) (symbol? . symbol)
-    (string? . string) (vector? . vector) (procedure? . closure) (record? . record)
-    (bignum? . bignum) (ratio? . ratio) (f64vector? . doubles) (%flcomplex? . complex)))
-
 ;; These tell that both operands are fixnums, and that the result of an operation is one, too. If we know
 ;; the first, there is a variant that asks only for the second.
 (define fixnum-tests
@@ -225,14 +197,15 @@
               ((assq op any-operations) => (lambda (e) (specialize-any s e result!)))
               ((and (assq op type-tests) (decided? (type-of (cadr s)) (cdr (assq op type-tests))))
                => (lambda (d) (result! 'bool (list 'quote (eq? d 'yes)))))
+              ((and (assq op type-tests) (none-exists? (cdr (assq op type-tests)))) (result! 'bool ''#f))
               ((and (eq? op 'f64vector-set!) (eq? (type-of (cadddr s)) 'flo)) (specialize-op (cons '%f64vector-store! (cdr s))))
-              ((table-ref checked-operations op #f) => (lambda (e) (let ((s (specialize-checked s e))) (result! (result-fact s) s))))
+              ((table-ref checked-operations op #f) => (lambda (e) (let ((s (specialize-checked s e))) (result! (result-fact s) (easy-division s)))))
               ((fixnum-test op) => (lambda (e) (result! 'bool (specialize-fixnum-test e (cadr s) (caddr s)))))
               ((eq? op '%index?)
                (result! 'bool (if (and (at-least? (cadr s) 0) (less? (cadr s) (caddr s))) ''#t s)))
               ((eq? op '%record?)
                (let ((wanted (descriptor (caddr s))) (type (type-of (cadr s))))
-                 (result! 'bool (if (and wanted (eq? type wanted)) ''#t s))))
+                 (result! 'bool (cond ((not wanted) s) ((eq? type wanted) ''#t) ((none-exists? wanted) ''#f) (else s)))))
               ((and (eq? op '%root?) (not-negative? (caddr s) 8)) (result! 'bool ''#t))
               ((eq? op '%record) (result! (or (descriptor (cadr s)) 'record) (raw-record s)))
               ((memq op '(%record-set! %record-cas!)) (let ((s (place-in-record s))) (result! (result-fact s) s)))
@@ -251,8 +224,29 @@
               ((eq? op 'closure) (result! (one-target (cadr s)) s))
               ((eq? op 'self) (result! (if (table-ref clause-of this-label #f) 'closure (one-target this-label)) s))
               ((eq? op '%promised-flonum) (if (eq? (type-of (cadr s)) 'flo) (result! 'flo (cadr s)) (begin (learn! (cadr s) 'flo) (result! 'flo s))))
+              ((eq? op '%any-order) (let ((fact (fact-of (cadr s)))) (result! fact (if (eq? fact 'flo) s (cadr s)))))
               ((table-ref trusting-operations op #f) => (lambda (types) (learn-from-trust! s types) (specialize-trusting s)))
-              (else (result! (result-fact s) s))))))
+              (else (result! (result-fact s) (easy-division s)))))))
+
+;; That x has just been found to be divisible by d, as after (even? x): #(x d), like `fitting'.
+(define dividing (new-var 'dividing))
+(define (learn-divisible! rest zero)     ; rest = zero is true
+  (let ((s (and (record? rest) (equal? zero ''0) (var-value rest))))
+    (if (and (pair? s) (memq (car s) '(%fxand %fxremainder)) (record? (cadr s)) (constant? (caddr s)) (fixnum? (cadr (caddr s))) (> (cadr (caddr s)) 0))
+        (let ((n (cadr (caddr s))))
+          (cond ((eq? (car s) '%fxremainder) (set-fact! dividing (vector (cadr s) n)))
+                ((= (bitwise-and n (+ n 1)) 0) (set-fact! dividing (vector (cadr s) (+ n 1)))))))))
+(define (known-divisible? x n) (let ((f (var-type dividing))) (and (vector? f) (fixnum? n) (> n 0) (eq? (vector-ref f 0) x) (= (remainder (vector-ref f 1) n) 0))))
+
+;; A number that is not negative, divided by a power of 2; or any, if nothing is left.
+(define (easy-division s)
+  (define (power-of-2 a)                 ; its logarithm, or #f
+    (and (constant? a) (fixnum? (cadr a)) (> (cadr a) 0) (let loop ((n (cadr a)) (k 0)) (cond ((= n 1) k) ((odd? n) #f) (else (loop (quotient n 2) (+ k 1)))))))
+  (let ((k (and (memq (car s) '(%fxquotient %fxremainder)) (or (at-least? (cadr s) 0) (and (eq? (car s) '%fxquotient) (constant? (caddr s)) (known-divisible? (cadr s) (cadr (caddr s)))))
+                (power-of-2 (caddr s)))))
+    (cond ((not k) s)
+          ((eq? (car s) '%fxremainder) (list '%fxand (cadr s) (list 'quote (- (cadr (caddr s)) 1))))
+          (else (list '%shift-right (cadr s) (list 'quote k))))))
 
 ;; The answer of a comparison may be known; and the result of the others can have a range.
 (define (specialize-trusting s)
@@ -266,7 +260,7 @@
          (index-proven? (and index? proven? (index-of? (cadr args) (car args)))))
     (for-each (lambda (a w) (learn! a (if (memq w '(count divisor)) 'fix w))) args wanted)
     (if index? (learn-index! (cadr args) (car args)))
-    (let ((op (or (and index-proven? (caddr e)) (and proven? (cadr e)))))
+    (let ((op (or (and index-proven? (pair? (cdr e)) (pair? (cddr e)) (caddr e)) (and proven? (pair? (cdr e)) (cadr e)))))
       (if op (cons op args) s))))
 
 (define (specialize-fixnum-test e a b)   ; e: from fixnum-tests
@@ -304,7 +298,7 @@
 (define (specialize-arithmetic s v)      ; v: from arithmetic-variants
   (let* ((test? (op-flag? (car s) 'test)) (fix-op (cadr v)) (flo-op (caddr v)) (op (if (eq? (car s) '%negate) '* (car s)))
          (a (cadr s)) (b (caddr s)) (ta (type-of a)) (tb (type-of b)))
-    (define (done type s) (set! result-type (if test? 'bool type)) s)
+    (define (done type s) (set! result-type (cond (test? 'bool) ((and (eq? type 'num) (none-exists? 'flo)) 'fix) (else type))) s)
     (cond ((and (eq? ta 'fix) (eq? tb 'fix))
            (cond ((not fix-op) (done 'num s))
                  (test? (let ((answer (compared fix-op a b))) (done 'bool (if answer (list 'quote (eq? answer 'yes)) (list fix-op a b)))))
@@ -313,7 +307,7 @@
           ((and (eq? ta 'flo) (pair? b) (eq? tb 'fix)) (done 'flo (list flo-op a (flonum-constant b))))
           ((and (eq? tb 'flo) (pair? a) (eq? ta 'fix)) (done 'flo (list flo-op (flonum-constant a) b)))
           (else
-           (learn! a 'num) (learn! b 'num)
+           (let ((number (if (none-exists? 'flo) 'fix 'num))) (learn! a number) (learn! b number))
            (done (if (or (eq? ta 'flo) (eq? tb 'flo)) 'flo 'num) s)))))
 
 ;; Is this flonum a sum of squares, or a root? It may be nan or -0.0. For (%root? root a), see src/r7rs.scm.
@@ -391,7 +385,9 @@
       (after-claim (car params) (car types) (claims-at-start (cdr params) (cdr types) body))))
 
 (define (learn-from-test! s true?)
-  (cond ((memq (car s) '(%fx= %fx< %fx> %fx<= %fx>=)) (learn-compared! (car s) (cadr s) (caddr s) true?))
+  (cond ((memq (car s) '(%fx= %fx< %fx> %fx<= %fx>=))
+         (learn-compared! (car s) (cadr s) (caddr s) true?)
+         (if (and true? (eq? (car s) '%fx=)) (begin (learn-divisible! (cadr s) (caddr s)) (learn-divisible! (caddr s) (cadr s)))))
         ((not true?) #f)
         ((assq (car s) type-tests) => (lambda (test) (learn! (cadr s) (cdr test))))
         ((fixnum-test (car s)) =>
@@ -404,9 +400,10 @@
         ((eq? (car s) '%record?) (learn! (cadr s) (or (descriptor (caddr s)) 'record)))))
 
 ;; What `if` tests: for a variable whose value is a test, that test. Then the
-;; branches know what it tells, and most often the variable is not needed.
+;; branches know what it tells, and most often the variable is not needed. And what has a type that #f has not is true: a procedure, say, that
+;; places.scm has found in a captured variable.
 (define (tested s)
-  (let ((value (and (record? s) (var-value s))))
+  (let ((value (cond ((and (atom? s) (not (memq (basic (fact-of s)) '(any bool)))) ''#t) ((record? s) (var-value s)) (else #f))))
     (if (and (pair? value) (or (eq? (car value) 'quote) (and (op-flag? (car value) 'test) (op-flag? (car value) 'pure))))
         value
         s)))
@@ -429,6 +426,10 @@
   (cond ((and (pair? f) (eq? (car f) 'known)) (cadr f))
         ((and (record? f) (pair? (var-value f)) (memq (car (var-value f)) '(global %global))) (cadr (var-value f)))
         (else #f)))
+;; (eqv? a b), where one of them can only be equal to what is the same object.
+(define (same-object-call? f args)
+  (and (memq (called-name f) '(r7:eqv? r7:equal? eqv? equal?)) (= (length args) 2)
+       (any (lambda (a) (memq (type-of a) '(fix char bool null symbol))) args)))
 (define (flonum-call? f args is-flonum?)
   (and (not (any-complex?))
        (or (memq (called-name f) '(exact:inexact r7:inexact)) (and (memq (arithmetic-call f) '(+ - * /)) (any is-flonum? args)))))
@@ -441,11 +442,13 @@
 ;; stays in a register. In each procedure, not more than so many operations are copied.
 (define split-limit 400)
 (define split-budget 0)
+(define split-only-in-loops? #f)         ; --small
+(define split-loop-depth 0)
 (define (worth-splitting? params after body)
   (define (index? t)                     ; is a parameter used as one? Then it is no flonum.
     (let* ((s (case (car t) ((let) (caddr t)) ((do if) (cadr t)) (else #f))) (e (and (pair? s) (table-ref checked-operations (car s) #f))))
       (and e (not (every-pair? (lambda (a wanted) (not (and (memq wanted '(fix divisor)) (memq a params)))) (cdr s) (car e))))))
-  (and (> split-budget 0) (pair? params) (<= (tail-size after) split-budget)
+  (and (> split-budget 0) (or (not split-only-in-loops?) (> split-loop-depth 0)) (pair? params) (<= (tail-size after) split-budget)
        (unusual-path? body)
        (not (some-part? index? after))))
 (define (unusual-path? body)
@@ -491,8 +494,12 @@
     (else 1)))
 
 ;; With new variables and labels for those bound in t.
-(define (copy-tail t)
+(define (copy-tail t) (copy-code t '() '() #f #f #f))
+;; The same for the body of another procedure (inline.scm): with these arguments for its parameters, and self for its closure. Its code comes from `at', a list of `spot's. leave:
+;; the code in place of (return a), which is not in tail position there; or #f, if it is.
+(define (copy-code t params args self at leave)
   (define new (make-table))
+  (define copies '())                    ; ((origin . copy) ...): a `spot' belongs to one procedure
   (define (v x)
     (if x
         (let ((n (copy-var x)))
@@ -502,17 +509,34 @@
         x))
   (define (l x) (let ((n (copy-label x))) (table-set! new (label-id x) n) n))
   (define (a x) (if (record? x) (table-ref new (if (label? x) (label-id x) (var-id x)) x) x))
-  (define (s x) (map-atoms a x))
+  (define (s x)
+    (case (if at (car* x) #f)
+      ((self) self)
+      ((free) (list-ref (captured-values self) (cadr x)))
+      (else (map-atoms a x))))
+  (define (o origin)
+    (cond ((not at) origin)
+          ((null? origin) at)
+          ((assq origin copies) => cdr)
+          (else (let ((copy (origin-inside (spot-inlinee (car origin)) (spot-line (car origin)) (o (cdr origin)))))
+                  (set! copies (cons (cons origin copy) copies))
+                  copy))))
+  (for-each (lambda (p a) (table-set! new (var-id p) a)) params args)
   (let copy ((t t))
     (case (car t)
-      ((let) (let* ((e (s (caddr t))) (x (v (cadr t)))) (node4 'let x e (copy (cadddr t)) (cddddr t))))
-      ((do) (node3 'do (s (cadr t)) (copy (caddr t)) (cdddr t)))
-      ((call) (let* ((f (s (caddr t))) (args (map a (cadddr t))) (x (v (cadr t)))) (node5 'call x f args (copy (list-ref t 4)) (cdr (cddddr t)))))
-      ((if) (let* ((c (s (cadr t))) (x (copy (caddr t)))) (node4 'if c x (copy (cadddr t)) (cddddr t))))
+      ((let) (let* ((e (s (caddr t))) (x (v (cadr t)))) (node4 'let x e (copy (cadddr t)) (o (cddddr t)))))
+      ((do) (node3 'do (s (cadr t)) (copy (caddr t)) (o (cdddr t))))
+      ((call) (let* ((f (s (caddr t))) (args (map a (cadddr t))) (x (v (cadr t)))) (node5 'call x f args (copy (list-ref t 4)) (o (cdr (cddddr t))))))
+      ((if) (let* ((c (s (cadr t))) (x (copy (caddr t)))) (node4 'if c x (copy (cadddr t)) (o (cddddr t)))))
       ((join) (let* ((body (begin (l (cadr t)) (copy (list-ref t 4)))) (params (map v (caddr t))))
                 (list 'join (a (cadr t)) params (copy (cadddr t)) body)))
       ((loop) (let* ((inits (map a (cadddr t))) (j (l (cadr t))) (params (map v (caddr t)))) (list 'loop j params inits (copy (list-ref t 4)))))
-      ((tail) (node3 'tail (s (cadr t)) (map a (caddr t)) (cdddr t)))
+      ((tail)
+       (let ((f (s (cadr t))) (args (map a (caddr t))) (at (o (cdddr t))))
+         (if (and leave (not (equal? f '(known %trap))))
+             (let ((r (new-var temporary-v))) (node5 'call r f args (leave r) at))
+             (node3 'tail f args at))))
+      ((return) (if leave (leave (a (cadr t))) (list 'return (a (cadr t)))))
       (else (cons (car t) (map a (cdr t)))))))
 
 (define (specialize-types t)
@@ -524,21 +548,26 @@
                       ((if claim define-word! define-type!) (cadr t) result-type)
                       (if (cadr t) (set-var-value! (cadr t) s))
                       (node4 'let (cadr t) s (after-claim (cadr t) claim (specialize-types (cadddr t))) (cddddr t)))))))
-    ((do) (let ((s (specialize-op (cadr t)))) (node3 'do s (specialize-types (caddr t)) (cdddr t))))
+    ((do)
+     (let ((next (caddr t)))
+       (cond ((and (eq? (car (cadr t)) '%line) (eq? (car next) 'call) (inlined-call next (cadr (cadr (cadr t))))) => specialize-types)
+             (else (let ((s (specialize-op (cadr t)))) (node3 'do s (specialize-types next) (cdddr t)))))))
     ((call)
      (match t
        ((_ v f args rest . at)
         (let ((op (arithmetic-call f)) (f (known-callee f args))
               (flonum? (or (flonum-call? f args (lambda (a) (eq? (type-of a) 'flo))) (and (any-complex?) (real-result? f args)))))
           (cond ((and op (on-flonums-only? args)) (specialize-types (node4 'let v (cons op args) rest at)))
+                ((same-object-call? f args) (specialize-types (node4 'let v (cons 'eq? args) rest at)))
                 ((complex-call t) => specialize-types)
                 ((and flonum? (not (eq? complex-numbers 'none)))
                  (let ((result (new-var 'result)))
-                   (define-type! result 'any)
+                   (define-type! result (begin (call-fact f args) 'any))       ; so that the search knows of the call
                    (node5 'call result f args
                           (specialize-types (node4 'let v (list '%need-flonum result (list 'quote (or op 'inexact))) rest at)) at)))
+                ((and (not flonum?) (inlined-call t #f)) => specialize-types)
                 (else
-                 (let* ((type (if flonum? 'flo (call-fact f args)))
+                 (let* ((returned (call-fact f args)) (type (if flonum? 'flo returned))
                         (type (cond ((not (and (any-complex?) (eq? type 'any))) type)
                                     ((complex-result? f args) 'complex)
                                     ((or (and (memq op '(+ - * /)) (every real? args)) (memq (called-name f) '(%real-part-of %imag-part-of %magnitude-of))) 'real)
@@ -553,11 +582,12 @@
                           (node5 'call v f args (after-claim v (and (not flonum?) type) (specialize-types rest)) at))))))))))
     ;; Never a tail call: if it is an error, the backtrace tells where, and the operands (see also live.scm).
     ((tail)
-     (if (arithmetic-call (cadr t))
+     (if (or (arithmetic-call (cadr t)) (same-object-call? (cadr t) (caddr t)))
          (let ((v (new-var 'result))) (specialize-types (node5 'call v (cadr t) (caddr t) (list 'return v) (cdddr t))))
-         (let ((f (known-callee (cadr t) (caddr t))))
-           (note-result! (call-fact f (caddr t)))
-           (if (eq? f (cadr t)) t (node3 'tail f (caddr t) (cdddr t))))))
+         (let ((f (known-callee (cadr t) (caddr t))) (new (inlined-call t #f)))
+           (cond (new (specialize-types new))
+                 (else (note-result! (call-fact f (caddr t)))
+                       (if (eq? f (cadr t)) t (node3 'tail f (caddr t) (cdddr t))))))))
     ((return) (note-result! (fact-of (cadr t))) t)
     ((tail-apply return-to) (note-result! 'any) t)
     ((if)
@@ -592,7 +622,8 @@
        ((_ j params after body)
         (let* ((split? (worth-splitting? params after body)) (narrower (and (not split?) (narrower-join t))))
           (if narrower (specialize-types narrower) (specialize-join t split?))))))
-    ((loop) (specialize-loop (promise-before-loop t)))
+    ((loop) (set! split-loop-depth (+ split-loop-depth 1))
+            (let ((loop (specialize-loop (promise-before-loop t)))) (set! split-loop-depth (- split-loop-depth 1)) loop))
     (else t)))
 (define (specialize-loop t)
   (if (eq? (car t) 'let) (specialize-types t)
@@ -663,7 +694,7 @@
 (define (double-atom? a)
   (if (record? a) (var-info a) (flonum? (cadr a))))
 (define (arithmetic? op) (and (assq op arithmetic-variants) #t))
-(define flonum-ops (append '(%flonum %promised-flonum %flsqrt %flfloor %root? %flcomplex %flmagnitude %flquotient-real %flquotient-imag) (map caddr arithmetic-variants)))   ; they take doubles
+(define flonum-ops (append '(%flonum %promised-flonum %any-order %flsqrt %flfloor %root? %flcomplex %flmagnitude %flquotient-real %flquotient-imag) (map caddr arithmetic-variants)))   ; they take doubles
 (define (flonum-op? op) (memq op flonum-ops))
 
 ;; ---- 3. Sweep ---------------------------------------------------------------------------------
@@ -700,7 +731,7 @@
          (fresh! v)
          (if (and v (atom? s)) (table-set! same (var-id v) (meant s)))
          (let ((rest (walk (cadddr t))))
-           (cond ((> (var-refs v) 0)
+           (cond ((and v (> (var-refs v) 0))
                   (if (and (= (var-sets v) 0) (pair? s) (memq (car s) '(+ - * %negate /))) (set-var-info! v #t))
                   (node4 'let v (used s) rest (cddddr t)))
                  ((droppable-op? s) rest)
@@ -730,7 +761,32 @@
 (define (improve procs items roots)
   (forget-places!)
   (if (not items) (map (lambda (p) (improve-procedure (clean-procedure p))) procs)
-      (map improve-procedure (find-places! (map clean-procedure procs) items roots))))
+      (let ((procs (find-places! (map clean-procedure procs) items roots)))
+        (count-calls! procs)
+        (improve-what-is-used procs))))
+
+;; Inlining may have left nobody who mentions a procedure: then it is gone.
+(define (improve-what-is-used procs)
+  (define improved (make-table))         ; label -> improved procedure, or #t: it will be
+  (define waiting '())
+  (define (use! label)
+    (when (and (not (table-has? improved label)) (table-has? procedure-notes label))
+      (table-set! improved label #t)
+      (set! waiting (cons label waiting))))
+  (define (uses! x)
+    (when (and (pair? x) (not (eq? (car x) 'quote)))
+      (if (memq (car x) '(known proc closure)) (use! (cadr x)))
+      (let loop ((l x)) (when (pair? l) (uses! (car l)) (loop (cdr l))))))
+  (for-each use! (cons '%main kept-procedures))
+  (let loop ()
+    (when (pair? waiting)
+      (let* ((label (car waiting)) (new (improve-procedure (notes-proc (table-ref procedure-notes label #f)))))
+        (set! waiting (cdr waiting))
+        (table-set! improved label new)
+        (for-each (lambda (c) (use! (caddr c))) (or (table-ref clause-entries label #f) '()))
+        (uses! (list-ref new 5))
+        (loop))))
+  (filter pair? (map (lambda (p) (table-ref improved (cadr p) #f)) procs)))
 
 ;; The same for a program or module that is linked to the library.
 (define (improve-module procs items roots)
@@ -743,13 +799,19 @@
   (match proc
     ((_ label params rest? nfree body info)
      (for-each forget! params)
-     (list 'proc label params rest? nfree (clean body) info))))
+     (list 'proc label params rest? nfree (clean (thread-jumps body)) info))))
 
 (define (improve-procedure proc)
+  (let ((new (improve-with-budget proc inline-limit-here)))
+    (or (and (pair? already-inlined) (not (might-be-leaf? new))
+             (let ((old (improve-with-budget proc 0))) (and (might-be-leaf? old) old)))     ; see inline.scm
+        new)))
+(define (improve-with-budget proc budget)
   (match proc
     ((_ label params rest? nfree body info)
      (set! split-budget (if (and exact-names (or flonums-near? (eq? complex-numbers 'used) (mentions-flonums? body))) split-limit 0))
      (set! complex-here? #f)
+     (set! already-inlined '()) (set! inline-budget budget) (set! origins #f)
      (set! mentions (and (> split-budget 0) (make-table)))
      (if mentions (count-mentions! body))
      (let* ((body (find-types proc)) (body (sweep (if complex-here? (complex-as-doubles body) body))) (known (this-known))
@@ -762,7 +824,7 @@
   (set! this-label (cadr proc))
   (set! trail '())
   (set! length-variables (make-table))
-  (set! ends '())
+  (set! ends '()) (set! remainders '())
   (set! tested-operands '())
   (if searching? (begin (set! split-budget 0) (set! mentions #f)))
   (set! procedure-start (+ moment 1))

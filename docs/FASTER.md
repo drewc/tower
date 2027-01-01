@@ -314,7 +314,7 @@ infer calls `prune` from `generalize`: a frame with two saved values, and `prune
 | pop | 1 | 1 | 1 | |
 | together | 18 | **13** | 10 | |
 
-What follows the call may test once more (5). It does so only if it takes more on the heap than its `credit` (src/backend-c.scm); that removed 58% of these tests in five programs (infer, json, pratt, query, rsa: 20.7 million
+What follows the call may test once more (5). It does so only if it takes more on the heap than its `credit` (src/cut.scm); that removed 58% of these tests in five programs (infer, json, pratt, query, rsa: 20.7 million
 are left of 49.7). Over the twelve programs of bench/real, `place-tests` saves 1.6% of the instructions (0.1 to 3.6%), `credit` another 0.5% (0 to 1.2%).
 
 Since then most calls of procedures like `prune` make none of this: they are tried as a function of C first, see "Leaves" in [DIRECT.md](DIRECT.md).

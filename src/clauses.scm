@@ -10,7 +10,17 @@
 ;; clause; with another one, after some comparisons. Calls that the compiler knows go to their clause, too, and if there are no others, no closure is made at all.
 ;; For global procedures, `split-clauses' in expand.scm does the same, before anything else, as their clauses are to be inlined.
 
+(define clauses-early? #f)               ; are we asked by `computed-clauses' in expand.scm, before the optimizer?
+;; Instead of (apply f x ... l): l holds the variables of the elements. Whether f takes so many is not for sure to matter, as nobody may ever call this clause. So
+;; it is an error when it happens, and no warning: the optimizer does that for what it finds in a parameter, see `wrong-number?' there.
+(define (call-with f+args l)
+  (let ((f (car f+args)) (args (append (cdr f+args) l)))
+    (cond (clauses-early? (let ((v (new-var 'procedure))) (list 'call (list 'lambda #f (list v) #f (cons 'call (cons v args)) '(#f)) f)))
+          ((wrong-number? f args) (arity-error f args))
+          (else (cons 'call (cons f args))))))
+
 (define clauses-limit 200)               ; operations in the copies that we make, if the body stays, too
+(define early-clauses-limit 100)         ; of global procedures, before anything is simplified. With 200, the C of the compiler is 3% longer; with 100, 0.4%
 
 ;; The clauses of a (case-lambda ...) share nothing, so each part of it is in one copy. What others write by hand can go on, after its test, with code that
 ;; then is in all copies, and stays in the body, too. If there were such a procedure in that code, each copy of it would again be copied, and so on: so only
@@ -23,9 +33,9 @@
   (define description (case-description body))
   (define (small-list? p) (and (list? p) (<= (length p) max-taken)))
   (define all? (and description (every small-list? (vector-ref description 1))))       ; will the clauses cover all that does not fail?
-  (define left clauses-limit)
+  (define left (if clauses-early? early-clauses-limit clauses-limit))
   (define (fits-in? e) (or all? (within? e left (lambda (x) (set! left (- left 1)) #f))))
-  (if (or (assigned? rest-parameter) (and (not all?) (has-rest-lambda? body))) '()
+  (if (or (= clauses-limit 0) (assigned? rest-parameter) (and (not all?) (has-rest-lambda? body))) '()
       (let loop ((n 0) (found '()))
         (define (finish found) (cond ((null? found) '()) (all? (reverse found)) (else (reverse (cons (list params #t body) found)))))
         (cond ((> (+ required n) max-taken) (finish found))
@@ -45,7 +55,7 @@
 (define (body-for params n body)
   (define copy (fresh-copy (list 'lambda #f params #t body '(#f))))
   (define rest-parameter (last (caddr copy)))
-  (define vars (map (lambda (i) (new-var 'argument)) (iota n)))
+  (define vars (map (lambda (i) (new-var (if (= n 1) (var-name rest-parameter) 'argument))) (iota n)))
   (define all-params (append (list-head params 0) (list-head (caddr copy) (- (length params) 1)) vars))
   (define looked? #f)
   (define inside 0)                      ; so many procedures in this one: if they get a wrong number of arguments, that is not our affair
@@ -59,11 +69,15 @@
               (else (match x
                       (('prim 'cdr l) (let ((e (elements l known))) (and (pair? e) (cdr e))))
                       (_ #f)))))
+      ;; (apply f x ... l) is (f x ... element ...): the elements of l, if x is such a call; or #f
+      (define (applied x known)
+        (and (pair? x) (eq? (car x) 'call) (member (cadr x) '((global apply) (global r7:apply))) (> (length x) 3) (elements (last x) known)))
       (define (walk x known)
         (let ((e (elements x known)))
           (cond ((pair? e) (give-up 'a-list))
                 (e (look! ''()))
                 ((record? x) x)
+                ((applied x known) => (lambda (l) (look! (call-with (map (lambda (x) (walk x known)) (list-head (cddr x) (- (length x) 3))) l))))
                 (else
                  (match x
                    (('prim (? (lambda (op) (memq op '(pair? null?))) op) l)

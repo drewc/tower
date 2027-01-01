@@ -65,10 +65,6 @@ with tempfile.TemporaryDirectory(prefix="same.") as tmp:
             print(";; What Gambit answers to cases.scm. Written by same.py --ask", file=f)
             for _, (q, a) in sorted(answers(ask, tmp).items()):
                 print(q + " => " + a, file=f)
-    parts = here + "/.."
-    for f in os.listdir(parts):
-        if f.startswith("gambit") and f.endswith((".scm", ".sld")):
-            open(tmp + "/" + f, "w").write(open(parts + "/" + f).read())
     open(tmp + "/program.scm", "w").write('(include "same.scm")\n(include "ours.scm")\n(##run-main (lambda () (apply start#main (cdr (command-line)))))\n')
     p = subprocess.run([os.environ.get("TOWER", root + "/bin/tower"), "--gambit", "program.scm", "-o", "program"], cwd=tmp, env=dict(os.environ, OPT="-O0"), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if p.returncode:

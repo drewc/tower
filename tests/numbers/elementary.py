@@ -243,6 +243,7 @@ def later():                            # what a review has found: logarithms of
     return {'log': [(R.getrandbits(n) | 1 << n,) for n in (1100, 2046, 2047, 2048, 2049, 3000, 3000, 3000, 3001, 3002, 5000, 10000) for _ in range(3)]
                    + [(Fraction(1, R.getrandbits(n) | 1 << n),) for n in (2049, 3000, 3000, 5000)],
             'expt': [(x, n) for x in small for n in (2, 3, -3, 3., 2., 5., -1., 7)]
+                    + [(x * 2.**e, s * n) for n, e in ((40, 18), (41, 5), (128, 5), (129, 1), (200, -2), (255, 1), (255, 3), (256, 1)) for s in (1, -1) for x in [R.uniform(1, 2) for _ in range(4)]]
                     + [(math.nextafter(1, d) if k == 0 else 1 + R.choice((1, -1)) * R.randint(1, 400) * 2.**-52, R.choice((1, -1)) * R.randint(2**53, 2**60 - 1))
                        for d in (0, 2) for k in range(20)]
                     + [(-1 - 2.**-52, 2**53 + 1), (-1 - 2.**-52, -2**60 + 1), (1 + 2.**-52, -2**60), (2., 2**59 + 1), (.5, 2**59 + 1), (0., 2**55 + 1), (-inf, 2**55 + 1)]}

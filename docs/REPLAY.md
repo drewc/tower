@@ -194,7 +194,7 @@ before `%hold!`; `make check` runs 25 programs with the library as it is.)
 
     $ tower debug --replay back.replay
     error: cannot share 1 0
-      0 in share (back.scm:21): divisor = 0, x = 1
+      0 in share (back.scm:21): x = 1, divisor = 0
     1> ,when divisor                      where did it get this value?
     1> ,back 2                            two steps earlier
     1> ,when (cart-total cart)            the last write to this field, long ago
@@ -212,6 +212,10 @@ does not depend on where objects are or when the collector runs: the runtime's o
 number does, are not counted, and a test repeated after a collection counts once. For the last, tests at
 the start of a segment made only for a loop or a join do not count: the program gets there by a `goto`, without
 that test, or by a restart. The compiler calls them `LABEL_POLL` in this build (`--replay-build`).
+
+For the same reason, a call always returns to a segment that tests, or always to one that does not. Otherwise a segment that is returned to may leave its test out if the one before it has left enough space
+(`credit` in src/cut.scm), which depends on the way that led to the call. But a run that is observed goes other ways: where it stops in a loop, it goes on in the loop's own segment. With one test more or less, all
+times after it would be wrong, and `,when` would show another moment. In this build no segment counts on what another has left, and the compiler stops if a call has two segments to return to.
 
 **So no loop may depend on an address.** The table of `write`, `equal?` and the expander, and those of SRFI 69, have addresses as keys (`lib/r7rs/data.scm`), and how long one
 searches in it differs from run to run. Search and new index are low-level procedures, which have no tests; keys stay in the order of insertion.
@@ -261,8 +265,9 @@ of them, then 8 times as many, then from the copy before).
   So a first run notes what the collector does to all objects of the same size; from there we know
   backwards where the object was, and a second run watches it.
 
-This needs collections to happen at the same tests, although looking pushes frames: an event that is
-not about space never enters the collector.
+This needs regions to end, and collections to happen, at the same tests, although looking pushes frames: an event that is
+not about space never enters the collector. Each test notes whether there was enough space (`vm.enough`), as this cannot be found out
+afterwards: the test may have popped words that are back by then.
 
 ### Commands of the debugger
 

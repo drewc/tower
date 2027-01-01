@@ -1,10 +1,10 @@
-# The checks of a branch, on runners instead of one's own machine: git push fork HEAD:gambit-try-NAME. Each job builds Tower and does its part, all
+# The checks of a branch, on runners instead of one's own machine: git push fork HEAD:gambit-try-NAME, or gerbil-try-NAME. Each job builds Tower and does its part, all
 # at the same time. The whole library of Gerbil with its tests is gerbil.yml.
 name: try
 
 on:
   push:
-    branches: ["gambit-try-*"]
+    branches: ["gambit-try-*", "gerbil-try-*"]
 
 permissions:
   contents: read
@@ -18,6 +18,7 @@ env:
   LANG: en_US.UTF-8
   ENGINE: node
   CONVERT: "no"
+  BROWSER: chromium                # for the tests of pages, where a job installs it; else they say "skipped: no browser"
 
 jobs:
   try:
@@ -38,17 +39,28 @@ jobs:
           - part: smp
             run: tests/gerbil/smp/smp.py
           - part: gerbil
-            run: GERBIL=$GITHUB_WORKSPACE/gerbil-src STEPS="gerbil wasm" sh tests/gerbil/bootstrap.sh $GITHUB_WORKSPACE/out
+            run: GERBIL=$GITHUB_WORKSPACE/gerbil-src STEPS="gerbil wasm" sh tests/gerbil/bootstrap.sh $GITHUB_WORKSPACE/out && GERBIL=$GITHUB_WORKSPACE/gerbil-src sh tests/gerbil/split.sh && GERBIL=$GITHUB_WORKSPACE/gerbil-src sh tests/gerbil/cold-each.sh
           - part: compiler
             run: make -k -j4 check-compiler
           - part: rest
             run: make -k -j4 check-library check-seed check-threads check-r7rs check-host check-modules check-low check-numbers check-cli check-projects check-debug check-schedules check-replay
+          - part: native
+            run: make check-modules.native
           - part: wasm
             run: make check-wasm
+          - part: web
+            run: GERBIL=$GITHUB_WORKSPACE/gerbil-web-src sh tests/gerbil/web/smoke/page.sh
+          # test-files starts other programs, which the JavaScript runtime cannot do yet: only this failure, for this reason, passes
+          - part: js
+            run: |-
+              s=0; tests/lib/run.sh tools/compile-and-run-js > js.log 2>&1 || s=$?
+              cat js.log
+              [ $s = 0 ] || { [ $s = 1 ] && grep -qx "library: 1 test programs failed" js.log && grep -A1 "^test-files  *FAILED, status 70$" js.log | grep -q "not in the runtime for JavaScript yet: %start-program$"; }
     steps:
       - name: Packages
         run: |
           pacman -Syu --noconfirm --needed base-devel git python nodejs npm sqlite openssl zlib util-linux procps-ng inetutils iproute2 libxcrypt zstd gdb
+          case ${{ matrix.part }} in gambit|wasm) pacman -S --noconfirm --needed chromium ;; esac
           sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen
       - uses: actions/checkout@v4
       - name: Gerbil's sources
@@ -56,12 +68,18 @@ jobs:
         run: |
           git clone -q --filter=blob:none --no-checkout https://git.cons.io/mighty-gerbils/gerbil.git gerbil-src
           cd gerbil-src && git sparse-checkout set src/bootstrap src/gerbil src/build && git checkout -q "$GERBIL_REV"
+      - name: A browser, and Gerbil's runtime and tutorial
+        if: matrix.part == 'web'
+        run: |
+          pacman -S --noconfirm --needed chromium
+          git clone -q --filter=blob:none --no-checkout https://git.cons.io/mighty-gerbils/gerbil.git gerbil-web-src
+          cd gerbil-web-src && git sparse-checkout set src/bootstrap src/tutorial/webapp && git checkout -q 72a47718ae93d1f6855293133097aed9d957b508
       - name: Make
         run: make -j4
       - name: Check
         run: |
           status=0; { ${{ matrix.run }}; } > "$RUNNER_TEMP/log" 2>&1 || status=$?
-          grep -nE "FAIL|\*\*\*|rror:" "$RUNNER_TEMP/log" | head -n 60 || true; tail -n 40 "$RUNNER_TEMP/log"; exit $status
+          grep -nE "FAIL|\*\*\*|rror:" "$RUNNER_TEMP/log" | head -n 60 || true; grep -nE "^skipped:| in chromium|bodies-retry" "$RUNNER_TEMP/log" || true; tail -n 40 "$RUNNER_TEMP/log"; exit $status
       - uses: actions/upload-artifact@v4
         if: always()
         with:

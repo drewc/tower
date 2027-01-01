@@ -236,11 +236,15 @@
   (let ((debug (replayer run #t)))
     (lambda (log ignored) (watch-program!) (debug log ignored))))
 
-;; Only what (define-primitive ...) may mention. What compiles expands the whole library: `compile-definitions'.
-(set! know-library! (lambda () (as-library (lambda () (expand-file (string-append library-directory "low.scm") #t)))))
+;; Only what (define-primitive ...) may mention: low.scm's procedures call the layout
+;; primitives, so layout.scm comes first. What compiles expands the whole library: `compile-definitions'.
+(set! know-library! (lambda () (as-library (lambda ()
+  (begin (expand-file (string-append library-directory "layout.scm") #t)
+         (expand-file (string-append library-directory "low.scm") #t))))))
 (define (r7rs-repl files)
   (let ((module (new-module "main:")))
     (set! pure-r7rs? (eq? compiler-language 'r7rs-strict))
+    (set! hosted? #t)
     (import! (usual-libraries) module)
     (set! keep-source? #t)
     (set! our-world (cons (list library-exports '() "" "" warn-of-forgotten-import (find-project "")) module))

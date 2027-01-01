@@ -9,9 +9,16 @@ rounds=2; [ "$1" = -f ] && rounds=30
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
+for program in past past-18; do         # limits that are over: a mistake waits for ever
+    language=core; [ $program = past ] || language=
+    TOWER_LANGUAGE=$language OPT=-O0 "$root/bin/tower" "$here/$program.scm" -o "$tmp/$program" || exit 1
+    for cores in 1 3; do
+        TOWER_CORES=$cores "$here/../limited-run" 20 "$tmp/$program" >"$tmp/out" 2>&1 || { echo "FAILED: $program, cores: $cores"; tail -n 20 "$tmp/out"; exit 1; }
+    done
+done
 "$root/bin/tower" -c "$here/stress.scm" -o "$tmp/stress.c" || exit 1
-if [ "$QUICK" ]; then                   # in `make check': only this
-    ${CC:-gcc} -std=gnu23 -w -O1 -I"$root/runtime/c" "$tmp/stress.c" "$root"/build/runtime.a -o "$tmp/stress" -lpthread -lm || exit 1
+if [ "$QUICK" ]; then                   # in `make check': only this, and what is above
+    OPT=-O1 "$root/bin/tower" "$tmp/stress.c" -o "$tmp/stress" || exit 1
     for cores in 1 3 ""; do
         TOWER_CORES=$cores "$here/../limited-run" 100 "$tmp/stress" >"$tmp/out" 2>&1 || { echo "FAILED: stress, cores: ${cores:-all}"; tail -n 20 "$tmp/out"; exit 1; }
     done
@@ -23,6 +30,7 @@ fi
 "$root/bin/tower" -c "$here/cleanup.scm" -o "$tmp/cleanup.c" || exit 1
 "$root/bin/tower" -c "$here/seeing.scm" -o "$tmp/seeing.c" || exit 1
 "$root/bin/tower" -c "$here/old.scm" -o "$tmp/old.c" || exit 1
+"$root/bin/tower" -c "$here/constants.scm" -o "$tmp/constants.c" || exit 1
 "$root/bin/tower" -c "$here/fair.scm" -o "$tmp/fair.c" || exit 1
 "$root/bin/tower" -c "$here/priorities.scm" -o "$tmp/priorities.c" || exit 1
 "$root/bin/tower" -c "$here/tables.scm" -o "$tmp/tables.c" || exit 1
@@ -63,6 +71,13 @@ variant old-checked "-O1 -DCHECK_HEAP -DBLOCK_BYTES=65536" old &
 variant old-addresses "-O1 -g -fsanitize=address,undefined -DBLOCK_BYTES=65536" old &
 variant old-races "-O1 -g -fsanitize=thread" old &
 wait
+variant constants-plain -O2 constants &
+variant constants-tiny "-O2 -DBLOCK_BYTES=32768" constants &
+wait
+variant constants-checked "-O1 -DCHECK_HEAP -DBLOCK_BYTES=65536" constants &
+variant constants-addresses "-O1 -g -fsanitize=address,undefined -DBLOCK_BYTES=65536" constants &
+variant constants-races "-O1 -g -fsanitize=thread" constants &
+wait
 variant priorities-tiny "-O2 -DBLOCK_BYTES=32768" priorities &
 variant priorities-checked "-O1 -DCHECK_HEAP -DBLOCK_BYTES=65536" priorities &
 variant priorities-addresses "-O1 -g -fsanitize=address,undefined -DBLOCK_BYTES=65536" priorities &
@@ -88,9 +103,10 @@ for v in plain tiny checked addresses races ports-tiny ports-races cleanup-tiny 
     done
     echo "threads: $v done"
 done
-# Raw doubles in records that look like pointers and headers; old objects that are changed. More rounds where that is quick, as with many
+# Raw doubles in records that look like pointers and headers; old objects that are changed; constants that are. More rounds where that is quick, as with many
 # processors there are few collections.
-for v in records-plain records-tiny records-checked records-addresses records-races old-plain old-tiny old-checked old-addresses old-races; do
+for v in records-plain records-tiny records-checked records-addresses records-races old-plain old-tiny old-checked old-addresses old-races \
+    constants-plain constants-tiny constants-checked constants-addresses constants-races; do
     scale=2; case $v in *plain|*tiny) scale=10 ;; esac
     for cores in 1 3 ""; do
         if ! TOWER_CORES=$cores "$limited" 600 "$tmp/$v" $scale >"$tmp/out" 2>&1; then
@@ -156,17 +172,18 @@ done
 sleep 3 | "$limited" 1 "$tmp/input-plain" >"$tmp/out" 2>&1
 [ $? = 124 ] && { grep -q '^idle .* processor_count' "$tmp/out" && grep -q '^1 thread: .*main' "$tmp/out" || grep -q '^gdb cannot' "$tmp/out"; } ||
     { failed=$((failed + 1)); echo "FAILED: limited-run"; show "$tmp/out"; }
-# gdb finds the callers of a direct function by the tables in .debug_frame (vm.h). This one is more than 100 calls deep nearly all the time.
+# gdb finds the callers of a direct function by the tables in .debug_frame (vm.h). This one is more than 100 calls deep most of the time, and
+# limited-run shows 16; but it can be near the start of the tree, and then all callers must be there, up to main.
 cat >"$tmp/deep.scm" <<'END'
 (define (walk t) (if (pair? t) (+ (walk (car t)) (walk (cdr t))) t))
 (define (make n) (if (= n 0) 1 (cons (make (- n 1)) (make (- n 1)))))
 (define (below n t) (if (= n 0) t (below (- n 1) (cons t 0))))
-(define tree (below 100 (make 12)))
+(define tree (below 100 (make 18)))
 (define (forever n) (if (= n (walk tree)) (forever n) (print "wrong")))
-(forever 4096)
+(forever 262144)
 END
 "$root/bin/tower" "$tmp/deep.scm" -o "$tmp/deep" && "$limited" 1 "$tmp/deep" >"$tmp/out" 2>&1
-[ $? = 124 ] && { grep -q '^gdb cannot' "$tmp/out" || [ "$(grep -o 'd_walk' "$tmp/out" | wc -l)" -gt 10 ]; } ||
+[ $? = 124 ] && { grep -q '^gdb cannot' "$tmp/out" || [ "$(grep -o 'd_walk' "$tmp/out" | wc -l)" -gt 10 ] || grep -q '^1 thread: d_walk .*< main' "$tmp/out"; } ||
     { failed=$((failed + 1)); echo "FAILED: callers"; show "$tmp/out"; }
 # The only thread there ever was waits.
 echo '(channel-receive! (new-channel))' >"$tmp/alone.scm"

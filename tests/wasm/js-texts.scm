@@ -1,0 +1,12 @@
+;;; Texts of one shape in a table of prog.js (js-function, docs/HOST-JS.md): one define-host runs them all. What this prints is in js-texts.out.
+(define-host-constant twice (js-function (x)) (js "x * 2"))
+(define-host-constant also-twice (js-function (x)) (js "x * 2"))
+(define-host-constant add (js-function (x y)) (js "return x + y;"))
+(define-host (run1 (n int) (x int)) int (js "return tower$texts[n](x);"))
+(define-host (run2 (n int) (x int) (y int)) int calls-back (js "return tower$texts[n](x, y);"))
+(define (show . l) (for-each (lambda (x) (write x) (display " ")) l) (newline))
+(show (run1 twice 21) (run1 also-twice 1) (run2 add 40 2) (= twice also-twice))
+(define (local)
+  (define-host-constant inside (js-function (x)) (js "-x"))
+  (run1 inside 7))
+(show (local) (local))

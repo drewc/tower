@@ -1,0 +1,38 @@
+;;; gambit-libm.scm -- part of gambit.sld: the elementary functions of flonums, from the C library, as Gambit's are. R7RS programs and WebAssembly have
+;;; the correctly rounded ones of lib/elementary.scm, which take longer; a program read with --gambit gets natively what Gambit would give it.
+;;; Arguments for which there is no real result, and numbers that are not flonums, are left to ours.
+(host-declare (c "#include <math.h>") (wasm ""))
+(define-host (libm-there) int (c "1") (wasm "0"))
+(define libm? (= (libm-there) 1))          ; in WebAssembly there is none, and nothing below is called
+(define-host (libm:sin (x double)) double (c "sin(x)") (wasm "0."))
+(define-host (libm:cos (x double)) double (c "cos(x)") (wasm "0."))
+(define-host (libm:tan (x double)) double (c "tan(x)") (wasm "0."))
+(define-host (libm:asin (x double)) double (c "asin(x)") (wasm "0."))
+(define-host (libm:acos (x double)) double (c "acos(x)") (wasm "0."))
+(define-host (libm:atan (x double)) double (c "atan(x)") (wasm "0."))
+(define-host (libm:atan2 (y double) (x double)) double (c "atan2(y, x)") (wasm "0."))
+(define-host (libm:exp (x double)) double (c "exp(x)") (wasm "0."))
+(define-host (libm:log (x double)) double (c "log(x)") (wasm "0."))
+(define-host (libm:pow (x double) (y double)) double (c "pow(x, y)") (wasm "0."))
+(define-host (libm:log1p (x double)) double (c "log1p(x)") (wasm "0."))
+(define-host (libm:expm1 (x double)) double (c "expm1(x)") (wasm "0."))
+(define-host (libm:sinh (x double)) double (c "sinh(x)") (wasm "0."))
+(define-host (libm:cosh (x double)) double (c "cosh(x)") (wasm "0."))
+(define-host (libm:tanh (x double)) double (c "tanh(x)") (wasm "0."))
+(define-host (libm:asinh (x double)) double (c "asinh(x)") (wasm "0."))
+(define-host (libm:acosh (x double)) double (c "acosh(x)") (wasm "0."))
+(define-host (libm:atanh (x double)) double (c "atanh(x)") (wasm "0."))
+(define-host (libm:hypot (x double) (y double)) double (c "hypot(x, y)") (wasm "0."))
+(define (sin x) (if (and libm? (flonum? x)) (libm:sin x) (base:sin x)))
+(define (cos x) (if (and libm? (flonum? x)) (libm:cos x) (base:cos x)))
+(define (tan x) (if (and libm? (flonum? x)) (libm:tan x) (base:tan x)))
+(define (asin x) (if (and libm? (flonum? x) (not (or (< x -1.) (> x 1.)))) (libm:asin x) (base:asin x)))
+(define (acos x) (if (and libm? (flonum? x) (not (or (< x -1.) (> x 1.)))) (libm:acos x) (base:acos x)))
+(define (exp x) (if (and libm? (flonum? x)) (libm:exp x) (base:exp x)))
+(define (below-zero? x) (or (< x 0.) (and (= x 0.) (< (/ 1. x) 0.))))      ; -0. too
+(define (r7:log x) (if (and libm? (flonum? x) (not (below-zero? x))) (libm:log x) (base:log x)))
+(define r7:atan
+  (case-lambda ((x) (if (and libm? (flonum? x)) (libm:atan x) (base:atan x)))
+               ((y x) (if (and libm? (flonum? y) (flonum? x)) (libm:atan2 y x) (base:atan y x)))))
+(define (r7:expt x y)
+  (if (and libm? (flonum? x) (flonum? y) (or (not (below-zero? x)) (= y (truncate y)))) (libm:pow x y) (base:expt x y)))

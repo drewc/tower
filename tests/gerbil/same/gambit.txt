@@ -1467,6 +1467,10 @@
 (make-vector -1) => exception: (Argument 1, k) Out of range | (make-vector -1)
 (make-vector 2 'x) => #(x x)
 (##make-vector 2 7) => #(7 7)
+(##make-vector 3) => #(0 0 0)
+(##make-vector 0 'x) => #()
+(apply ##make-vector '(2 y)) => #(y y)
+(map ##make-vector '(1 2)) => (#(0) #(0 0))
 (##vector 1 2) => #(1 2)
 (##vector->list '#(1 2)) => (1 2)
 (##vector-copy '#(1 2)) => #(1 2)
@@ -3107,6 +3111,62 @@ no-such-variable => exception: Unbound variable: no-such-variable
 (fxwraparithmetic-shift-left 1 -1) => exception: (Argument 2) Out of range | (fxwraparithmetic-shift-left 1 -1)
 (fxwraparithmetic-shift-left 1.5 1) => exception: (Argument 1) FIXNUM expected | (fxwraparithmetic-shift-left 1.5 1)
 (log 0 2) => exception: (Argument 1) Out of range | (log 0 2)
+(define-type dt x y) => #!void
+(define d1 (make-dt 1 2)) => #!void
+(dt? d1) => #t
+(dt-x d1) => 1
+(dt-x-set! d1 9) => #!void
+d1 => #<dt #N x: 9 y: 2>
+(dt-y (dt-y-set d1 5)) => 5
+(dt-copy d1) => #<dt #N x: 9 y: 2>
+(dt-x 5) => exception: (Argument 1) Instance of #<type #N dt> expected | (dt-x 5)
+(dt-x-set! 5 1) => exception: (Argument 1) Instance of #<type #N dt> expected | (dt-x-set! 5 1)
+(equal? (make-dt 1 2) (make-dt 1 2)) => #t
+(define-type du id: DU-ID (a read-only:) b) => #!void
+(define u1 (make-du 1 2)) => #!void
+(define-type du id: DU-ID (a read-only:) b) => #!void
+(du? u1) => #t
+(du-b u1) => 2
+du-a-set! => exception: Unbound variable: du-a-set!
+(define-type dv prefix: pre- constructor: new-dv predicate: is-dv? copier: cp-dv a) => #!void
+(define v1 (new-dv 1)) => #!void
+(is-dv? v1) => #t
+(pre-dv-a v1) => 1
+(cp-dv v1) => #<dv #N a: 1>
+pre-dv? => exception: Unbound variable: pre-dv?
+(define-type dw (a unprintable:) equality-skip: (b init: 5) c) => #!void
+(make-dw 1 2) => #<dw #N b: 5 c: 2>
+(dw-b (make-dw 1 2)) => 5
+(equal? (make-dw 1 2) (make-dw 1 2)) => #t
+(##type-fields (##structure-type (make-dw 1 2))) => #(a 1 #f b 12 5 c 4 #f)
+(define-type dx (f get-f put-f!) (g printable:)) => #!void
+(define x1 (make-dx 1 2)) => #!void
+(put-f! x1 3) => #!void
+(get-f x1) => 3
+x1 => #<dx #N f: 3 g: 2>
+(dx-f x1) => exception: Unbound variable: dx-f
+(define-type dy constructor: (mk-dy b) a b) => #!void
+(mk-dy 1) => #<dy #N a: #f b: 1>
+(define-type dz constructor: #f predicate: #f opaque: a) => #!void
+make-dz => exception: Unbound variable: make-dz
+dz? => exception: Unbound variable: dz?
+(define-type de extender: define-type-of-de x) => #!void
+(define-type-of-de dl y) => #!void
+(de? (make-dl 1 2)) => #t
+(dl? (make-de 1)) => #f
+(de-x (make-dl 1 2)) => 1
+(make-dl 1 2) => #<dl #N x: 1 y: 2>
+(dl-y (make-de 1)) => exception: (Argument 1) Instance of #<type #N dl> expected | (dl-y '#<de #N x: 1>)
+(define-type dr type-exhibitor: the-dr a) => #!void
+(##type-name (the-dr)) => dr
+(##source-strip (##make-source 'a #f)) => a
+(##source-strip 'a) => a
+(##deconstruct-call (##make-source '(f 1 2) #f) 3 list) => (1 2)
+(##deconstruct-call '(f 1 2) -2 list) => (1 2)
+(with-exception-catcher expression-parsing-exception-kind (lambda () (##deconstruct-call '(f 1) 3 list))) => ill-formed-special-form
+(with-exception-catcher expression-parsing-exception-kind (lambda () (##deconstruct-call '(f . 1) -1 list))) => ill-formed-special-form
+(call-with-output-string (lambda (p) (##print-aux (list 1 (vector 2 "a" #\b) '() 'c #f 1.5 (cons 3 4) foo:) p))) => "12abc#f1.534foo"
+(print (vector 1 "a") '((b) #(c))) => 1abc#!void
 (define-structure cell a b) => #!void
 (define c1 (make-cell 1 2)) => #!void
 (cell-a-set! c1 7) => #!void
@@ -4473,3 +4533,234 @@ c1 => #<cell #N a: 7 b: 2>
 (thread-group-name (make-thread-group 'a #f)) => a
 (thread-init! 5 car) => exception: (Argument 1) THREAD expected | (thread-init! 5 '#<procedure #N car>)
 (thread-init! (make-thread car) car 'x 5) => exception: (Argument 4) Instance of #<type #N thread-group> expected | (thread-init! '#<thread #N> '#<procedure #N car> 'x 5)
+(call-with-input-string "\\(document.title = `${\\count} to do`)" read) => (six.infix (six.x=y (six.dot (six.identifier document) (six.identifier title)) (six.template "" count " to do")))
+(call-with-input-string "\\`abc`" read) => (six.infix (six.template "abc"))
+(call-with-input-string "\\``" read) => (six.infix (six.template ""))
+(call-with-input-string "\\`a ${x + 1} b ${y} c`" read) => (six.infix (six.template "a " (six.x+y (six.identifier x) (six.literal 1)) " b " (six.identifier y) " c"))
+(call-with-input-string "\\`${a}`" read) => (six.infix (six.template "" (six.identifier a) ""))
+(call-with-input-string "\\`${a}${b}`" read) => (six.infix (six.template "" (six.identifier a) "" (six.identifier b) ""))
+(call-with-input-string "\\`outer ${`inner ${\\z} end`} done`" read) => (six.infix (six.template "outer " (six.template "inner " z " end") " done"))
+(call-with-input-string "\\`x ${\\(list 1 2)} y`" read) => (six.infix (six.template "x " (list 1 2) " y"))
+(call-with-input-string "\\`x ${f(\"s}\", 'c')} y`" read) => (six.infix (six.template "x " (six.call (six.identifier f) (six.literal "s}") (six.literal "c")) " y"))
+(call-with-input-string "\\`line\\nbreak \\` tick \\${no}`" read) => (six.infix (six.template "line\\nbreak \\` tick \\${no}"))
+(call-with-input-string "\\`a $ b $$ {c}`" read) => (six.infix (six.template "a $ b $$ {c}"))
+(call-with-input-string "\\`t ${ {a: 1} } u`" read) => (six.infix (six.template "t " (six.object (six.property (six.identifier a) (six.literal 1))) " u"))
+(call-with-input-string "\\f(`a`, `b${c}`)" read) => (six.infix (six.call (six.identifier f) (six.template "a") (six.template "b" (six.identifier c) "")))
+(call-with-input-string "\\((a, b) => a + b)" read) => (six.infix (six.arrow-function (|six.x,y| (six.identifier a) (six.identifier b)) (six.x+y (six.identifier a) (six.identifier b))))
+(call-with-input-string "\\(x => x * 2)" read) => (six.infix (six.arrow-function (six.identifier x) (six.x*y (six.identifier x) (six.literal 2))))
+(call-with-input-string "\\(() => 1)" read) => (six.infix (six.arrow-function (six.params) (six.literal 1)))
+(call-with-input-string "\\(async (x) => await f(x))" read) => (six.infix (six.async-arrow-function (six.identifier x) (six.awaitx (six.call (six.identifier f) (six.identifier x)))))
+(call-with-input-string "\\(async x => x)" read) => (six.infix (six.async-arrow-function (six.identifier x) (six.identifier x)))
+(call-with-input-string "\\([1, 2, 3])" read) => (six.infix (six.list (six.literal 1) (six.list (six.literal 2) (six.list (six.literal 3) (six.null)))))
+(call-with-input-string "\\({a: 1, \"b\": 2, c})" read) => (six.infix (six.object (six.property (six.identifier a) (six.literal 1)) (six.property (six.literal "b") (six.literal 2)) (six.property (six.identifier c) (six.identifier c))))
+(call-with-input-string "\\({})" read) => (six.infix (six.object))
+(call-with-input-string "\\x = {a: {b: [1]}};" read) => (six.infix (six.identifier x))
+(call-with-input-string "\\(await fetch(\"u\"))" read) => (six.infix (six.awaitx (six.call (six.identifier fetch) (six.literal "u"))))
+(call-with-input-string "\\(function (a) { return `${a}`; })" read) => (six.infix (six.procedure #f (((six.identifier a) #f)) (six.procedure-body (six.return (six.template "" (six.identifier a) "")))))
+(call-with-input-string "\\async function f() { await g(); }" read) => (six.infix (six.identifier async))
+(call-with-input-string "\\a?.b" read) => (six.infix (six.optdot (six.identifier a) (six.identifier b)))
+(call-with-input-string "\\...a" read) => (six.infix (six.spread (six.identifier a)))
+(call-with-input-string "\\/re+/g" read) => (six.infix (six.regex "re+" "g"))
+(call-with-input-string "\\x.replace(/a\\/b/, \"c\")" read) => (six.infix (six.call (six.dot (six.identifier x) (six.identifier replace)) (six.regex "a\\/b" "") (six.literal "c")))
+(call-with-input-string "\\a ?? b" read) => (six.infix (six.identifier a))
+(call-with-input-string "\\let x = 1;" read) => (six.infix (six.identifier let))
+(call-with-input-string "\\const y = 2;" read) => (six.infix (six.identifier const))
+(call-with-input-string "\\if (a) { b(); } else { c(); }" read) => (six.infix (six.if (six.identifier a) (six.compound (six.call (six.identifier b)))))
+(call-with-input-string "\\x" read) => (six.infix (six.identifier x))
+(call-with-input-string "\\x.y.z;" read) => (six.infix (six.dot (six.dot (six.identifier x) (six.identifier y)) (six.identifier z)))
+(call-with-input-string "\\\"a\\tb\"" read) => (six.infix (six.literal "a\tb"))
+(call-with-input-string "\\'a\\'b'" read) => (six.infix (six.literal "a'b"))
+(call-with-input-string "\\`\\t\\x41 é`" read) => (six.infix (six.template "\\t\\x41 é"))
+(call-with-input-string "\\`$`" read) => (six.infix (six.template "$"))
+(call-with-input-string "\\({a: 1,})" read) => (six.infix (six.object (six.property (six.identifier a) (six.literal 1))))
+(call-with-input-string "\\({\"a b\": x => x, 'c': [1,], d: {}})" read) => (six.infix (six.object (six.property (six.literal "a b") (six.arrow-function (six.identifier x) (six.identifier x))) (six.property (six.literal "c") (six.list (six.literal 1) (six.null))) (six.property (six.identifier d) (six.object))))
+(call-with-input-string "\\({1: 2})" read) => (six.infix (six.object (six.property (six.literal 1) (six.literal 2))))
+(call-with-input-string "\\({[k]: 1})" read) => (six.infix (six.object (six.computed-property (six.identifier k) (six.literal 1))))
+(call-with-input-string "\\({...a, b})" read) => (six.infix (six.object (six.spread (six.identifier a)) (six.property (six.identifier b) (six.identifier b))))
+(call-with-input-string "\\([...a, ...b])" read) => (six.infix (six.list (six.spread (six.identifier a)) (six.list (six.spread (six.identifier b)) (six.null))))
+(call-with-input-string "\\f(...args)" read) => (six.infix (six.call (six.identifier f) (six.spread (six.identifier args))))
+(call-with-input-string "\\a?.(1)" read) => (six.infix (six.optcall (six.identifier a) (six.literal 1)))
+(call-with-input-string "\\a?.[0]" read) => (six.infix (six.optindex (six.identifier a) (six.literal 0)))
+(call-with-input-string "\\a ?.b .c" read) => (six.infix (six.identifier a))
+(call-with-input-string "\\a?b:c" read) => (six.infix (six.x?y:z (six.identifier a) (six.identifier b) (six.identifier c)))
+(call-with-input-string "\\(x) => { return x; }" read) => (six.infix (six.identifier x))
+(call-with-input-string "\\((x, y) => ({x, y}))" read) => (six.infix (six.arrow-function (|six.x,y| (six.identifier x) (six.identifier y)) (six.object (six.property (six.identifier x) (six.identifier x)) (six.property (six.identifier y) (six.identifier y)))))
+(call-with-input-string "\\(a = () => 2)" read) => (six.infix (six.x=y (six.identifier a) (six.arrow-function (six.params) (six.literal 2))))
+(call-with-input-string "\\async () => { await 1; }" read) => (six.infix (six.identifier async))
+(call-with-input-string "\\x = /ab[/]+c/i.test(s)" read) => (six.infix (six.identifier x))
+(call-with-input-string "\\(a / b / c)" read) => (six.infix (six.x/y (six.x/y (six.identifier a) (six.identifier b)) (six.identifier c)))
+(call-with-input-string "\\(f(/x/))" read) => (six.infix (six.call (six.identifier f) (six.regex "x" "")))
+(call-with-input-string "\\(a ?? b)" read) => (six.infix (six.x??y (six.identifier a) (six.identifier b)))
+(call-with-input-string "\\(typeof x === \"string\" && !y)" read) => (six.infix (six.x&&y (six.x===y (six.typeofx (six.identifier x)) (six.literal "string")) (six.!x (six.identifier y))))
+(call-with-input-string "\\(new Foo(1).bar())" read) => (six.infix (six.call (six.dot (six.new (six.identifier Foo) (six.literal 1)) (six.identifier bar))))
+(call-with-input-string "\\(a => b => a + b)" read) => (six.infix (six.arrow-function (six.identifier a) (six.arrow-function (six.identifier b) (six.x+y (six.identifier a) (six.identifier b)))))
+(call-with-input-string "\\(yield x)" read) => (six.infix (six.yieldx (six.identifier x)))
+(call-with-input-string "\\(x >>>= 2)" read) => (six.infix (six.x>>>=y (six.identifier x) (six.literal 2)))
+(call-with-input-string "\\(this.x)" read) => (six.infix (six.dot (six.identifier this) (six.identifier x)))
+(call-with-input-string "\\(null ?? undefined, true, false)" read) => (six.infix (|six.x,y| (|six.x,y| (six.x??y (six.identifier null) (six.identifier undefined)) (six.identifier true)) (six.identifier false)))
+(call-with-input-string "\\(x => { return x; })" read) => (six.infix (six.arrow-function (six.identifier x) (six.compound (six.return (six.identifier x)))))
+(call-with-input-string "\\(x => {})" read) => (six.infix (six.arrow-function (six.identifier x) (six.compound)))
+(call-with-input-string "\\(x => ({}))" read) => (six.infix (six.arrow-function (six.identifier x) (six.object)))
+(call-with-input-string "\\((a, b = 2) => a)" read) => (six.infix (six.arrow-function (|six.x,y| (six.identifier a) (six.x=y (six.identifier b) (six.literal 2))) (six.identifier a)))
+(call-with-input-string "\\((...r) => r)" read) => (six.infix (six.arrow-function (six.spread (six.identifier r)) (six.identifier r)))
+(call-with-input-string "\\(({a}) => a)" read) => (six.infix (six.arrow-function (six.object (six.property (six.identifier a) (six.identifier a))) (six.identifier a)))
+(call-with-input-string "\\(([a]) => a)" read) => (six.infix (six.arrow-function (six.list (six.identifier a) (six.null)) (six.identifier a)))
+(call-with-input-string "\\((a) => a, 2)" read) => (six.infix (|six.x,y| (six.arrow-function (six.identifier a) (six.identifier a)) (six.literal 2)))
+(call-with-input-string "\\f(x => x, y)" read) => (six.infix (six.call (six.identifier f) (six.arrow-function (six.identifier x) (six.identifier x)) (six.identifier y)))
+(call-with-input-string "\\(c ? `a` : `b`)" read) => (six.infix (six.x?y:z (six.identifier c) (six.template "a") (six.template "b")))
+(call-with-input-string "\\`${a ? 1 : 2}`" read) => (six.infix (six.template "" (six.x?y:z (six.identifier a) (six.literal 1) (six.literal 2)) ""))
+(call-with-input-string "\\`${a, b}`" read) => (six.infix (six.template "" (|six.x,y| (six.identifier a) (six.identifier b)) ""))
+(call-with-input-string "\\`${ x => x }`" read) => (six.infix (six.template "" (six.arrow-function (six.identifier x) (six.identifier x)) ""))
+(call-with-input-string "\\`${await f()}`" read) => (six.infix (six.template "" (six.awaitx (six.call (six.identifier f))) ""))
+(call-with-input-string "\\`${ a } ${ b }`" read) => (six.infix (six.template "" (six.identifier a) " " (six.identifier b) ""))
+(call-with-input-string "\\`${a /* } */}`" read) => (six.infix (six.template "" (six.identifier a) ""))
+(call-with-input-string "\\(!/x/.test(s))" read) => (six.infix (six.!x (six.call (six.dot (six.regex "x" "") (six.identifier test)) (six.identifier s))))
+(call-with-input-string "\\(a = /x/g)" read) => (six.infix (six.x=y (six.identifier a) (six.regex "x" "g")))
+(call-with-input-string "\\(f(a, /,/))" read) => (six.infix (six.call (six.identifier f) (six.identifier a) (six.regex "," "")))
+(call-with-input-string "\\(f(a) / 2)" read) => (six.infix (six.x/y (six.call (six.identifier f) (six.identifier a)) (six.literal 2)))
+(call-with-input-string "\\(a[0] / 2 / b)" read) => (six.infix (six.x/y (six.x/y (six.index (six.identifier a) (six.literal 0)) (six.literal 2)) (six.identifier b)))
+(call-with-input-string "\\(x++ / 2)" read) => (six.infix (six.x/y (six.x++ (six.identifier x)) (six.literal 2)))
+(call-with-input-string "\\function (s) { return /\\d+\\// ; }" read) => (six.infix (six.procedure #f (((six.identifier s) #f)) (six.procedure-body (six.return (six.regex "\\d+\\/" "")))))
+(call-with-input-string "\\({a: /x/})" read) => (six.infix (six.object (six.property (six.identifier a) (six.regex "x" ""))))
+(call-with-input-string "\\([/x/, /y/i])" read) => (six.infix (six.list (six.regex "x" "") (six.list (six.regex "y" "i") (six.null))))
+(call-with-input-string "\\(a || /x/)" read) => (six.infix (|six.x\|\|y| (six.identifier a) (six.regex "x" "")))
+(call-with-input-string "\\(a ? /x/ : /y/)" read) => (six.infix (six.x?y:z (six.identifier a) (six.regex "x" "") (six.regex "y" "")))
+(call-with-input-string "\\a/b" read) => (six.infix (six.x/y (six.identifier a) (six.identifier b)))
+(call-with-input-string "\\/a b/" read) => (six.infix (six.regex "a b" ""))
+(call-with-input-string "\\(/(a|b)\\[/)" read) => (six.infix (six.regex "(a|b)\\[" ""))
+(call-with-input-string "\\{f(); g();}" read) => (six.infix (six.compound (six.call (six.identifier f)) (six.call (six.identifier g))))
+(call-with-input-string "\\x={a:1}" read) => (six.infix (six.x=y (six.identifier x) (six.object (six.property (six.identifier a) (six.literal 1)))))
+(call-with-input-string "\\f({a: [1, {b: 2}]})" read) => (six.infix (six.call (six.identifier f) (six.object (six.property (six.identifier a) (six.list (six.literal 1) (six.list (six.object (six.property (six.identifier b) (six.literal 2))) (six.null)))))))
+(call-with-input-string "\\(a?.b?.c(d)?.[e])" read) => (six.infix (six.optindex (six.call (six.optdot (six.optdot (six.identifier a) (six.identifier b)) (six.identifier c)) (six.identifier d)) (six.identifier e)))
+(call-with-input-string "\\...f(x)" read) => (six.infix (six.spread (six.call (six.identifier f) (six.identifier x))))
+(call-with-input-string "\\(a ? .5 : 1)" read) => (six.infix (six.x?y:z (six.identifier a) (six.literal .5) (six.literal 1)))
+(call-with-input-string "\\`${{a: `b${c}`}}`" read) => (six.infix (six.template "" (six.object (six.property (six.identifier a) (six.template "b" (six.identifier c) ""))) ""))
+(call-with-input-string "\\`${\\\"}\"}`" read) => (six.infix (six.template "" "}" ""))
+(call-with-input-string "\\`${\\#\\}}`" read) => (six.infix (six.template "" #\} ""))
+(call-with-input-string "\\(`a` + `b`)" read) => (six.infix (six.x+y (six.template "a") (six.template "b")))
+(call-with-input-string "\\`a`.length" read) => (six.infix (six.dot (six.template "a") (six.identifier length)))
+(call-with-input-string "\\(typeof `a`)" read) => (six.infix (six.typeofx (six.template "a")))
+(call-with-input-string "\\(async () => 1)" read) => (six.infix (six.async-arrow-function (six.params) (six.literal 1)))
+(call-with-input-string "\\(async x => { return x; })" read) => (six.infix (six.async-arrow-function (six.identifier x) (six.compound (six.return (six.identifier x)))))
+(call-with-input-string "\\(async () => { return 1; })" read) => (six.infix (six.async-arrow-function (six.params) (six.compound (six.return (six.literal 1)))))
+(call-with-input-string "\\(async () => { f(); })" read) => (six.infix (six.async-arrow-function (six.params) (six.compound (six.call (six.identifier f)))))
+(call-with-input-string "\\(async(a, b))" read) => (six.infix (six.asyncx (|six.x,y| (six.identifier a) (six.identifier b))))
+(call-with-input-string "\\(async(a) + 1)" read) => (six.infix (six.x+y (six.asyncx (six.identifier a)) (six.literal 1)))
+(call-with-input-string "\\(async)" read) => (six.infix (six.identifier async))
+(call-with-input-string "\\{a: 1;}" read) => (six.infix (six.compound (six.label a (six.literal 1))))
+(call-with-input-string "\\(x => { f(); })" read) => (six.infix (six.arrow-function (six.identifier x) (six.compound (six.call (six.identifier f)))))
+(call-with-input-string "\\x => x" read) => (six.infix (six.identifier x))
+(call-with-input-string "\\(a?.5:1)" read) => (six.infix (six.x?y:z (six.identifier a) (six.literal .5) (six.literal 1)))
+(call-with-input-string "\\([a,])" read) => (six.infix (six.list (six.identifier a) (six.null)))
+(call-with-input-string "\\({a: 1, ...b})" read) => (six.infix (six.object (six.property (six.identifier a) (six.literal 1)) (six.spread (six.identifier b))))
+(call-with-input-string "\\(() => {})" read) => (six.infix (six.arrow-function (six.params) (six.compound)))
+(call-with-input-string "\\((a) => { if (a) { return `${a}`; } return \"\"; })" read) => (six.infix (six.arrow-function (six.identifier a) (six.compound (six.if (six.identifier a) (six.compound (six.return (six.template "" (six.identifier a) "")))) (six.return (six.literal "")))))
+(call-with-input-string "\\(await a?.b())" read) => (six.infix (six.awaitx (six.call (six.optdot (six.identifier a) (six.identifier b)))))
+(call-with-input-string "\\(x => y => { g(); })" read) => (six.infix (six.arrow-function (six.identifier x) (six.arrow-function (six.identifier y) (six.compound (six.call (six.identifier g))))))
+(call-with-input-string "\\({a: x => { g(); }})" read) => (six.infix (six.object (six.property (six.identifier a) (six.arrow-function (six.identifier x) (six.compound (six.call (six.identifier g)))))))
+(call-with-input-string "\\(a => a ? `${a}` : null)" read) => (six.infix (six.arrow-function (six.identifier a) (six.x?y:z (six.identifier a) (six.template "" (six.identifier a) "") (six.identifier null))))
+(with-exception-catcher (lambda (e) 'error) (lambda () (call-with-input-string "\\`${`" read))) => error
+(with-exception-catcher (lambda (e) 'error) (lambda () (call-with-input-string "\\`${a b}`" read))) => error
+(with-exception-catcher (lambda (e) 'error) (lambda () (call-with-input-string "\\`${}`" read))) => error
+(with-exception-catcher (lambda (e) 'error) (lambda () (call-with-input-string "\\`a" read))) => error
+(with-exception-catcher (lambda (e) 'error) (lambda () (call-with-input-string "\\[1,,2]" read))) => error
+(with-exception-catcher (lambda (e) 'error) (lambda () (call-with-input-string "\\(a ||= b)" read))) => error
+(with-exception-catcher (lambda (e) 'error) (lambda () (call-with-input-string "\\(return /x/)" read))) => error
+(with-exception-catcher (lambda (e) 'error) (lambda () (call-with-input-string "\\f(a,)" read))) => error
+(with-exception-catcher (lambda (e) 'error) (lambda () (call-with-input-string "\\(async function (a) { await a; })" read))) => error
+(with-exception-catcher (lambda (e) 'error) (lambda () (call-with-input-string "\\f(async x => await x, function* g() {})" read))) => error
+(##eof-object) => #!eof
+(eof-object? (##eof-object)) => #t
+(##eof-object? (eof-object)) => #t
+(eq? (##eof-object) (eof-object)) => #t
+(##eof-object? 5) => #f
+(##raise-type-exception 1 'string car '(5)) => exception: (Argument 1) STRING expected | (car 5)
+(##raise-type-exception '(2 . k) 'exact-integer vector-ref '(5 x)) => exception: (Argument 2, k) Exact INTEGER expected | (vector-ref 5 'x)
+(##raise-range-exception 1 car 5 6) => exception: (Argument 1) Out of range | (car 5 6)
+(##raise-range-exception '(2 . k) vector-ref (vector 5) 9) => exception: (Argument 2, k) Out of range | (vector-ref #(5) 9)
+(define (seen e) (cond ((type-exception? e) (list (type-exception-arg-id e) (type-exception-type-id e) (eq? (type-exception-procedure e) car) (type-exception-arguments e))) ((range-exception? e) (list (range-exception-arg-id e) (eq? (range-exception-procedure e) car) (range-exception-arguments e))) (else 'other))) => #!void
+(with-exception-catcher seen (lambda () (##raise-type-exception 1 'string car '(5)))) => (1 string #t (5))
+(with-exception-catcher seen (lambda () (##raise-range-exception '(2 . k) car 5 9))) => ((2 . k) #t (5 9))
+(with-exception-catcher seen (lambda () (##raise-range-exception 1 car))) => (1 #t ())
+(with-exception-handler (lambda (e) 10) (lambda () (+ 1 (##raise-type-exception 1 'string car '(5))))) => 11
+(with-exception-handler (lambda (e) 10) (lambda () (+ 1 (##raise-range-exception 1 car 5)))) => 11
+(define (absent-lists raiser) (map (lambda (l) (with-exception-catcher seen (lambda () (raiser l)))) (let ((no (##absent-object))) (list (list 2 1 no) (list no 1) (list 1 no 2 no) (list no) (list no no) (list 1 2) (list))))) => #!void
+(absent-lists (lambda (l) (##raise-type-exception 3 'number car l))) => ((3 number #t (2 1)) (3 number #t (1)) (3 number #t (1 2)) (3 number #t ()) (3 number #t ()) (3 number #t (1 2)) (3 number #t ()))
+(absent-lists (lambda (l) (apply ##raise-range-exception 2 car l))) => ((2 #t (2 1)) (2 #t (1)) (2 #t (1 2)) (2 #t ()) (2 #t ()) (2 #t (1 2)) (2 #t ()))
+(let ((l (list 2 1 (##absent-object)))) (with-exception-catcher seen (lambda () (##raise-type-exception 3 'number car l))) (length l)) => 2
+(let ((l (list 1 2))) (with-exception-catcher (lambda (e) (eq? (type-exception-arguments e) l)) (lambda () (##raise-type-exception 1 'string car l)))) => #t
+(call-with-input-string "(a b) c" (lambda (p) (let* ((a (##read p)) (b (##read p)) (c (##read p))) (list a b c)))) => ((a b) c #!eof)
+(let ((v (f64vector 1. 2. 3.))) (f64vector-swap! v 0 2) v) => #f64(3. 2. 1.)
+(f64vector-swap! (f64vector 1.) 0 1) => exception: (Argument 3, j) Out of range | (f64vector-swap! #f64(1.) 0 1)
+(f64vector-swap! (u8vector 1) 0 0) => exception: (Argument 1, f64vector) F64VECTOR expected | (f64vector-swap! #u8(1) 0 0)
+(f64vector-swap! (f64vector 1.) 'a 0) => exception: (Argument 2, i) Exact INTEGER expected | (f64vector-swap! #f64(1.) 'a 0)
+(+ 1 (##continuation-capture (lambda (k) (##continuation-return k 41) 0))) => 42
+(##continuation-capture (lambda (k) (list (##continuation-return k 'out)))) => out
+(call-with-values (lambda () (##continuation-capture (lambda (k) (##continuation-return k 1)))) list) => (1)
+(let ((v (s8vector 1 2 3 4))) (s8vector-swap! v 0 3)) => #!void
+(let ((v (s8vector 1 2 3 4))) (s8vector-swap! v 0 3) v) => #s8(4 2 3 1)
+(s8vector-swap! (s8vector 1) 0 1) => exception: (Argument 3, j) Out of range | (s8vector-swap! #s8(1) 0 1)
+(s8vector-swap! (u8vector 1) 0 0) => exception: (Argument 1, s8vector) S8VECTOR expected | (s8vector-swap! #u8(1) 0 0)
+(s8vector-swap! (s8vector 1) 'a 0) => exception: (Argument 2, i) Exact INTEGER expected | (s8vector-swap! #s8(1) 'a 0)
+(s8vector-copy (s8vector 1 2 3) 1) => #s8(2 3)
+(s8vector-copy (s8vector 1 2 3) 2 1) => exception: (Argument 3, end) Out of range | (s8vector-copy #s8(1 2 3) 2 1)
+(s8vector-copy (s8vector 1 2 3) 4) => exception: (Argument 2, start) Out of range | (s8vector-copy #s8(1 2 3) 4)
+(s8vector-copy 5) => exception: (Argument 1, s8vector) S8VECTOR expected | (s8vector-copy 5)
+(let ((v (s8vector 1 2 3 4))) (list (s8vector-copy! v 1 (s8vector 7 8)) v)) => (#!void #s8(1 7 8 4))
+(let ((v (s8vector 1 2 3 4))) (s8vector-copy! v 3 (s8vector 7 8)) v) => exception: (Argument 2, dst-start) Out of range | (s8vector-copy! #s8(1 2 3 4) 3 #s8(7 8))
+(let ((v (s8vector 1 2 3 4))) (s8vector-copy! v 5 (s8vector 7 8)) v) => exception: (Argument 2, dst-start) Out of range | (s8vector-copy! #s8(1 2 3 4) 5 #s8(7 8))
+(let ((v (s8vector 1 2 3 4))) (s8vector-copy! v 0 v 1) v) => #s8(2 3 4 4)
+(let ((v (s8vector 1 2 3 4))) (list (s8vector-fill! v 9) v)) => (#!void #s8(9 9 9 9))
+(let ((v (s8vector 1 2 3 4))) (s8vector-fill! v 9 1 3) v) => #s8(1 9 9 4)
+(s8vector-fill! (s8vector 1) 900) => exception: (Argument 2, fill) Signed 8 bit exact INTEGER expected | (s8vector-fill! #s8(1) 900)
+(let ((v (s8vector 1 2 3 4))) (list (subs8vector-fill! v 1 3 9) v)) => (#!void #s8(1 9 9 4))
+(subs8vector-fill! (s8vector 1) 0 2 0) => exception: (Argument 3) Out of range | (subs8vector-fill! #s8(1) 0 2 0)
+(subs8vector (s8vector 1 2 3) 1 3) => #s8(2 3)
+(subs8vector (s8vector 1 2 3) 2 5) => exception: (Argument 3, end) Out of range | (subs8vector #s8(1 2 3) 2 5)
+(let ((v (s8vector 1 2 3 4))) (list (subs8vector-move! (s8vector 7 8) 0 2 v 1) v)) => (#!void #s8(1 7 8 4))
+(subs8vector-move! (s8vector 7 8) 0 2 (s8vector 1) 0) => exception: (Argument 5) Out of range | (subs8vector-move! #s8(7 8) 0 2 #s8(1) 0)
+(s8vector-append (s8vector 1) (s8vector 2 3)) => #s8(1 2 3)
+(s8vector-append) => #s8()
+(s8vector-append (s8vector 1) 5) => exception: (Argument 2) S8VECTOR expected | (s8vector-append #s8(1) 5)
+(s8vector-concatenate (list (s8vector 1) (s8vector 2))) => #s8(1 2)
+(s8vector-concatenate (list (s8vector 1) (s8vector 2)) (s8vector 0)) => #s8(1 0 2)
+(s8vector-concatenate 5) => exception: (Argument 1, s8vector-list) S8VECTOR LIST expected | (s8vector-concatenate 5)
+(let ((v (s8vector 1 2))) (list (s8vector-set v 0 9) v)) => (#s8(9 2) #s8(1 2))
+(s8vector-set (s8vector 1 2) 2 9) => exception: (Argument 2, k) Out of range | (s8vector-set #s8(1 2) 2 9)
+(s8vector-set (s8vector 1 2) 0 900) => exception: (Argument 3, s8value) Signed 8 bit exact INTEGER expected | (s8vector-set #s8(1 2) 0 900)
+(let ((v (s8vector 1 2 3))) (list (s8vector-shrink! v 2) v)) => (#!void #s8(1 2))
+(s8vector-shrink! (s8vector 1) 2) => exception: (Argument 2) Out of range | (s8vector-shrink! #s8(1) 2)
+(let ((v (u64vector 1 2 3))) (u64vector-swap! v 0 2) (u64vector-shrink! v 2) (list v (u64vector-copy v) (u64vector-set v 0 18446744073709551615))) => (#u64(3 2) #u64(3 2) #u64(18446744073709551615 2))
+(let ((v (f64vector 1. 2. 3.))) (f64vector-swap! v 0 2) (f64vector-shrink! v 2) (list v (f64vector-length v) (f64vector-copy v 1) (f64vector-set v 0 9.) (f64vector-append v v))) => (#f64(3. 2.) 2 #f64(2.) #f64(9. 2.) #f64(3. 2. 3. 2.))
+(f64vector-set (f64vector 1.) 0 1) => exception: (Argument 3, f64value) Inexact REAL expected | (f64vector-set #f64(1.) 0 1)
+(f64vector-fill! (f64vector 1.) 1) => exception: (Argument 2, fill) Inexact REAL expected | (f64vector-fill! #f64(1.) 1)
+(f32vector-append (f32vector .1) (f32vector 1.)) => #f32(.10000000149011612 1.)
+(f64vector-copy! (f64vector 1.) 0 (f32vector 1.)) => exception: (Argument 3, src-vect) F64VECTOR expected | (f64vector-copy! #f64(1.) 0 #f32(1.))
+(let ((v (u8vector 1 2))) (list (u8vector-set v 0 9) v)) => (#u8(9 2) #u8(1 2))
+(u8vector-set (u8vector 1) 0 256) => exception: (Argument 3, u8value) Unsigned 8 bit exact INTEGER expected | (u8vector-set #u8(1) 0 256)
+(let ((v (vector 1 2))) (list (vector-set v 0 9) v)) => (#(9 2) #(1 2))
+(vector-set (vector 1) 1 0) => exception: (Argument 2, k) Out of range | (vector-set #(1) 1 0)
+(vector-set 5 0 0) => exception: (Argument 1, vector) VECTOR expected | (vector-set 5 0 0)
+(let ((v (vector 1 2))) (list (vector-inc! v 0) (vector-inc! v 1 10) v)) => (1 2 #(2 12))
+(vector-inc! (vector 'a) 0) => exception: (Argument 1) FIXNUM expected | (vector-inc! #(a) 0)
+(vector-inc! (vector 1) 1) => exception: (Argument 2) Out of range | (vector-inc! #(1) 1)
+(let ((s (string #\a #\b #\c))) (list (string-swap! s 0 2) s)) => (#!void "cba")
+(string-swap! (string #\a) 0 1) => exception: (Argument 3, j) Out of range | (string-swap! "a" 0 1)
+(string-swap! 5 0 0) => exception: (Argument 1, string) STRING expected | (string-swap! 5 0 0)
+(list (all-bits-set? 6 7) (all-bits-set? 6 4) (any-bits-set? 6 4) (any-bits-set? 6 1) (bitwise-merge 12 5 10) (copy-bit-field 4 2 255 0) (copy-bit-field 3 0 0 -1) (copy-bit-field 70 5 -1 0)) => (#t #f #t #f 9 60 -8 37778931862957161709536)
+(all-bits-set? 'a 1) => exception: (Argument 1) Exact INTEGER expected | (all-bits-set? 'a 1)
+(any-bits-set? 1 1.) => exception: (Argument 2) Exact INTEGER expected | (any-bits-set? 1 1.)
+(bitwise-merge 1 2 'c) => exception: (Argument 3) Exact INTEGER expected | (bitwise-merge 1 2 'c)
+(copy-bit-field -1 0 0 0) => exception: (Argument 1, size) Nonnegative exact INTEGER expected | (copy-bit-field -1 0 0 0)
+(copy-bit-field 0 -1 0 0) => exception: (Argument 2, position) Nonnegative exact INTEGER expected | (copy-bit-field 0 -1 0 0)
+(copy-bit-field 1 0 'a 0) => exception: (Argument 3, from) Exact INTEGER expected | (copy-bit-field 1 0 'a 0)
+(list (flonum? (cpu-time)) (>= (cpu-time) 0)) => (#t #t)
+(let ((t (process-times))) (list (f64vector? t) (f64vector-length t))) => (#t 3)
+(call-with-input-string "(a b) c" (lambda (p) (let* ((a (##read p)) (b (##read p)) (c (##read p))) (list a b c)))) => ((a b) c #!eof)
+(with-input-from-string "7" (lambda () (##read))) => 7
+(##read-subu8vector (make-u8vector 4 0) 0 4 (open-input-u8vector (u8vector 1 2))) => 2
+(let ((v (make-u8vector 4 0))) (list (##read-subu8vector v 1 3 (open-input-u8vector (u8vector 1 2 3))) v)) => (2 #u8(0 1 2 0))
+(u16vector-set (u16vector 1) 0 -1) => exception: (Argument 3, u16value) Unsigned 16 bit exact INTEGER expected | (u16vector-set #u16(1) 0 -1)
+(s64vector-fill! (s64vector 1) 1.5) => exception: (Argument 2, fill) Signed 64 bit exact INTEGER expected | (s64vector-fill! #s64(1) 1.5)
+(f32vector-set (f32vector 1.) 0 1) => exception: (Argument 3, f32value) Inexact REAL expected | (f32vector-set #f32(1.) 0 1)
+(let ((v (f32vector 1.))) (list (f32vector-set v 0 .1) v)) => (#f32(.10000000149011612) #f32(1.))
