@@ -77,7 +77,9 @@ more= with= before= start=start
 
 step_gerbil() {                         # gerbil1, output1, gerbil2, output2: the fixed point
     make_gerbil gerbil1 "$GERBIL/src/bootstrap"
-    build "$tmp/gerbil1" "$GERBIL/src/bootstrap" "$tmp/output1"
+    build "$tmp/gerbil1" "$GERBIL/src/bootstrap" "$tmp/output0"
+    make_gerbil gerbil1b "$tmp/output0/lib"
+    build "$tmp/gerbil1b" "$tmp/output0/lib" "$tmp/output1"
     files=$(find "$tmp/output1/lib" -type f | wc -l)
     gambit=$GERBIL/build/lib/gerbil/compiler/driver~0.scm
     if [ -f "$gambit" ] && [ -n "$(find "$GERBIL/src/gerbil/runtime" "$GERBIL/src/gerbil/expander" "$GERBIL/src/gerbil/compiler" -name '*.ss' -newer "$gambit" | head -n 1)" ]; then
