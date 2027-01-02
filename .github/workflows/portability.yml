@@ -49,10 +49,9 @@ jobs:
           prepare: pkg install -y gmake python3 node
           run: |
             cc --version; sysctl hw.physmem
-            ulimit -v 4000000                   # a runaway fails, and does not take the machine with it
-            gmake -j2 CC=cc 2>&1 | cut -c1-200 | grep -v warning
-            [ -x build/tower-r7rs ] || { [ -f build/stage1.c ] && CC=cc OPT=-O1 sh -x bin/tower build/stage1.c -o /tmp/x 2>&1 | cut -c1-200 | awk 'NR <= 120 { print } { last[NR % 40] = $0 } END { for (i = NR + 1; i <= NR + 40; i++) print last[i % 40] }'; }
-            [ -x build/tower-r7rs ] || exit 1
+            gmake -j2 CC=cc build/stage1.c build/runtime.a 2>&1 | tail -3
+            (ulimit -v 3000000; CC=cc OPT=-O1 sh -x bin/tower build/stage1.c -o /tmp/x 2>&1 | cut -c1-200 | awk 'NR <= 100 { print } { last[NR % 60] = $0 } END { for (i = NR + 1; i <= NR + 60; i++) print last[i % 60] }')
+            exit 1
             s=0; gmake -k -j2 check CC=cc > check.log 2>&1 || s=$?
             grep -A12 -E "FAIL|^error" check.log | head -120; tail -30 check.log; exit $s
 
