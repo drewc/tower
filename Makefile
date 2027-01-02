@@ -15,13 +15,14 @@ known   = $(shell $(CC) -Werror $(1) -E -x c /dev/null >/dev/null 2>&1 && echo $
 # C23, or its name before the compilers agreed on one (clang before 18, gcc before 14: -std=gnu2x)
 CSTD    = $(shell $(CC) -std=gnu23 -E -x c /dev/null >/dev/null 2>&1 && echo -std=gnu23 || { $(CC) -std=gnu2x -E -x c /dev/null >/dev/null 2>&1 && echo -std=gnu2x; })
 CFLAGS  = $(CSTD) -O2 -Wall -Wextra -Wno-unused-parameter $(call known,-Wno-maybe-musttail-local-addr)
-# Segments jump to each other with `musttail' (GCC 15, clang 18). Where the compiler has none (GCC 14 and older), they
+# Segments jump to each other with `musttail' (GCC 15), and direct functions to others with other parameters, which clang refuses: the probe
+# asks for that. Without it (GCC 14 and older, clang), they
 # return to a loop instead: slower, but it builds. TOWER_NO_MUSTTAIL=1 builds so anywhere, to test or to measure it.
-MUSTTAIL = $(if $(TOWER_NO_MUSTTAIL),no,$(shell printf 'int g(int); int f(int x) { __attribute__((musttail)) return g(x); }' | $(CC) $(CSTD) -Werror -S -x c - -o /dev/null >/dev/null 2>&1 && echo yes))
+MUSTTAIL = $(if $(TOWER_NO_MUSTTAIL),no,$(shell printf 'int g(int, int); int f(int x) { __attribute__((musttail)) return g(x, x); }' | $(CC) $(CSTD) -Werror -S -x c - -o /dev/null >/dev/null 2>&1 && echo yes))
 ifneq ($(MUSTTAIL),yes)
 CFLAGS += -DTOWER_TRAMPOLINE
 ifneq ($(TOWER_QUIET),1)
-$(warning $(CC) has no musttail, which GCC 15 or later and clang 18 or later have: Tower builds with a trampoline, which is slower. Upgrading the compiler makes Tower faster.)
+$(warning $(CC) has no musttail between different signatures, which GCC 15 or later has: Tower builds with a trampoline, which is slower. Upgrading the compiler makes Tower faster.)
 endif
 endif
 MODE    = $(if $(filter yes,$(MUSTTAIL)),musttail,trampoline)
@@ -139,7 +140,7 @@ TOWERDIR ?= $(PREFIX)/lib/tower
 install: all
 	mkdir -p "$(DESTDIR)$(PREFIX)/bin" $(patsubst %,"$(DESTDIR)$(TOWERDIR)/%",bin build lib runtime src)
 	cp -p bin/tower "$(DESTDIR)$(TOWERDIR)/bin"
-	cp -p build/tower-compiler build/tower-r7rs build/version build/about build/runtime.a $(wildcard build/no-relr build/no-unique) "$(DESTDIR)$(TOWERDIR)/build"
+	cp -p build/tower-compiler build/tower-r7rs build/version build/about build/runtime.a $(wildcard build/no-relr build/no-unique build/need-ucontext) "$(DESTDIR)$(TOWERDIR)/build"
 	cp -R lib/. "$(DESTDIR)$(TOWERDIR)/lib"
 	cp -R runtime/c runtime/wasm runtime/js "$(DESTDIR)$(TOWERDIR)/runtime"
 	# lib/ includes some of the compiler's files: eval and the front end
@@ -175,6 +176,8 @@ build/runtime.a: $(RUNTIME:%=build/%.o)
 	    then rm -f build/no-relr; else : >build/no-relr; fi; rm -f build/relr build/relr.log
 	@# binutils before 2.35 does not know `unique' sections: then a C file's tables are kept or dropped as one (IN_TABLE in vm.h)
 	@if printf '.section x,"a",%%progbits,unique,1\n' | $(CC) -c -x assembler - -o build/unique.o 2>/dev/null; then rm -f build/no-unique; else : >build/no-unique; fi; rm -f build/unique.o
+	@# musl has no getcontext and the others: libucontext has them (Alpine: apk add libucontext-dev)
+	@if printf '#include <ucontext.h>\nint main(void){ucontext_t c; return getcontext(&c);}\n' | $(CC) -x c - -o build/uc >/dev/null 2>&1; then rm -f build/need-ucontext; else : >build/need-ucontext; fi; rm -f build/uc
 
 # The runtime for `tower explore`: docs/REPLAY.md.
 build/explore.a: $(RUNTIME:%=build/%.explore.o) build/explore.explore.o
@@ -250,7 +253,11 @@ check-%: export JOBS := $(or $(JOBS),2)
 ifeq ($(filter -j% --jobserver%,$(MAKEFLAGS)),)
 MAKEFLAGS += -j$(shell nproc)
 endif
-MAKEFLAGS += -Otarget --no-print-directory
+# make 3.81, as on macOS, reads -Otarget as options, among them -t: nothing would be built
+ifneq ($(filter output-sync,$(.FEATURES)),)
+MAKEFLAGS += -Otarget
+endif
+MAKEFLAGS += --no-print-directory
 
 # First the libraries, with all processors: else the first tests all wait for them.
 $(CHECKS) $(LONG) $(foreach s,$(WITH_PARTS),$(call parts,$(s))): library

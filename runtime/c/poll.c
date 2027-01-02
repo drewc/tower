@@ -169,11 +169,16 @@ void start_polling(void)
     if (epoll < 0 || alarm_fd < 0 || tick_fd < 0 || epoll_ctl(epoll, EPOLL_CTL_ADD, alarm_fd, &e)) fatal("cannot wait for files");
 }
 
+#if defined(__GLIBC__)
+# if __GLIBC_PREREQ(2, 35)
+#  define HAVE_EPOLL_PWAIT2
+# endif
+#endif
 static _Thread_local struct epoll_event ready[64];      /* what the system has told this processor */
 
 static int poll_for(const struct timespec *time)
 {
-#if defined(__GLIBC__) && __GLIBC_PREREQ(2, 35)
+#ifdef HAVE_EPOLL_PWAIT2
     int n = epoll_pwait2(epoll, ready, 64, time, NULL);
     if (n < 0 && errno == ENOSYS)                       /* a kernel before 5.11 */
 #else

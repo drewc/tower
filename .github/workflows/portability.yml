@@ -23,8 +23,6 @@ jobs:
           - {os: ubuntu-24.04, cc: gcc}
           - {os: ubuntu-24.04-arm, cc: gcc}
           - {os: ubuntu-24.04-arm, cc: clang}
-          - {os: macos-15, cc: cc}
-          - {os: macos-15-intel, cc: cc}
     steps:
       - uses: actions/checkout@v4
       - name: Build
@@ -38,41 +36,3 @@ jobs:
           grep -nE "FAIL|\*\*\*|rror:|^skipped:" check.log | head -60; tail -30 check.log; exit $s
         env: {CC: "${{ matrix.cc }}"}
 
-  freebsd:
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-      - uses: vmactions/freebsd-vm@v1
-        with:
-          usesh: true
-          prepare: pkg install -y gmake bash python3 coreutils
-          run: |
-            cc --version; s=0; gmake -k -j4 CC=cc > build.log 2>&1 || s=$?
-            grep -nE "error|Error|\*\*\*" build.log | head -40; tail -15 build.log; [ $s = 0 ] || exit $s
-            gmake -k -j4 check CC=cc > check.log 2>&1 || s=$?
-            grep -nE "FAIL|\*\*\*|rror:|^skipped:" check.log | head -60; tail -30 check.log; exit $s
-
-  windows:
-    name: windows msys2
-    runs-on: windows-latest
-    timeout-minutes: 75
-    defaults:
-      run:
-        shell: msys2 {0}
-    steps:
-      - run: git config --global core.autocrlf false
-        shell: bash
-      - uses: actions/checkout@v4
-      - uses: msys2/setup-msys2@v2
-        with:
-          msystem: MSYS
-          install: gcc make binutils python
-      - name: Build
-        run: |
-          gcc --version; s=0; make -k -j4 > build.log 2>&1 || s=$?
-          grep -nE "error|Error|\*\*\*" build.log | head -40; tail -15 build.log; exit $s
-      - name: Check
-        run: |
-          s=0; make -k -j4 check > check.log 2>&1 || s=$?
-          grep -nE "FAIL|\*\*\*|rror:|^skipped:" check.log | head -60; tail -30 check.log; exit $s

@@ -101,7 +101,7 @@ native_abi() {                 # ... and (gambit), whose definitions may be in a
       echo "$TOWER_GC"; case "$optimize $CFLAGS" in *-fsanitize*) echo sanitize ;; esac
       [ -n "$TOWER_NO_MUSTTAIL" ] && echo trampoline
       case " $CFLAGS " in *" -DTOWER_TRAMPOLINE "*) echo trampoline ;; esac
-      printf 'int g(int); int f(int x) { __attribute__((musttail)) return g(x); }' | ${CC:-gcc} -Werror -S -x c - -o /dev/null >/dev/null 2>&1 || echo trampoline
+      printf 'int g(int, int); int f(int x) { __attribute__((musttail)) return g(x, x); }' | ${CC:-gcc} -Werror -S -x c - -o /dev/null >/dev/null 2>&1 || echo trampoline
     } | sha256sum | cut -c 1-16
 }
 [ "$1" != --native-abi ] || { native_abi; exit; }
@@ -601,6 +601,7 @@ esac
 sed '/^#include "vm.h"$/q' "$c" | grep -q '^#define GENERATIONAL 1$' && generational=-generational CFLAGS="$CFLAGS -DGENERATIONAL=1" || generational=
 
 link="$relocations $define $link $LDFLAGS $(sed -n '2s/^.*LINK=\(.*\) \*\/$/\1/p' "$c") -lpthread -lm -ldl"
+[ ! -f "$root/build/need-ucontext" ] || link="$link -lucontext"
 # Options of GCC that another compiler may not have: each only if this one knows it
 known() { if ${CC:-gcc} -Werror "$1" -E -x c /dev/null >/dev/null 2>&1; then echo "$1"; fi; }
 # C23, or its name before the compilers agreed on one (clang before 18, gcc before 14: -std=gnu2x)
@@ -608,7 +609,7 @@ cstd=$(known -std=gnu23); [ -n "$cstd" ] || cstd=$(known -std=gnu2x)
 # Segments jump to each other with musttail (GCC 15, clang 18). Without one (GCC 14 and older), they return to a loop instead: slower
 # but it builds. TOWER_NO_MUSTTAIL=1 says so anywhere, to test it. See vm.h, TOWER_TRAMPOLINE.
 trampoline=
-if [ -n "$TOWER_NO_MUSTTAIL" ] || ! printf 'int g(int); int f(int x) { __attribute__((musttail)) return g(x); }' | ${CC:-gcc} $cstd -Werror -S -x c - -o /dev/null >/dev/null 2>&1
+if [ -n "$TOWER_NO_MUSTTAIL" ] || ! printf 'int g(int, int); int f(int x) { __attribute__((musttail)) return g(x, x); }' | ${CC:-gcc} $cstd -Werror -S -x c - -o /dev/null >/dev/null 2>&1
 then trampoline=-DTOWER_TRAMPOLINE; fi
 # -fseparate-named-sections (clang): the linker drops the tables of the library one by one, as gcc has it by the names in vm.h
 flags="$cstd $trampoline $(known -ftrack-macro-expansion=0) $(known -fseparate-named-sections) -fno-math-errno $optimize $CFLAGS -w ${steps:+-DEXPLORE}"
@@ -644,7 +645,7 @@ compile_missing() {
             echo "$hash-$key.o" >>"$temporary/used"
             cp "$store/$hash-$key.o" "$temporary/$name.o" 2>/dev/null || printf '%s\n%s\n' "$name" "$store/$hash-$key.o"
         else printf '%s\n\n' "$name"; fi
-    done | xargs -r -d '\n' -P "${JOBS:-$(nproc)}" -n 2 sh -c 'kept=$1; '"$1"' && { [ -z "$kept" ] || [ -s "$temporary/$0.others" ] || { cp "$temporary/$0.o" "$kept.$$" && mv "$kept.$$" "$kept"; }; }'
+    done | tr '\n' '\0' | xargs -0 -r -P "${JOBS:-$(nproc)}" -n 2 sh -c 'kept=$1; '"$1"' && { [ -z "$kept" ] || [ -s "$temporary/$0.others" ] || { cp "$temporary/$0.o" "$kept.$$" && mv "$kept.$$" "$kept"; }; }'
 }
 vectorize="-ftree-vectorize $(known -fvect-cost-model=dynamic)"
 export root temporary parts plain frames flags link vectorize; directory=$(dirname "$c") base=$(basename "$c"); export directory base

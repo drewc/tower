@@ -395,7 +395,12 @@ SEGMENT(rt_error_text)
 {
     if (!IS_FIXNUM(a1)) FAIL("%error-text", a1, FALSE);
     char buffer[256];
+#ifdef __GLIBC__
     const char *text = strerror_r(abs((int)UNFIX(a1)), buffer, sizeof buffer);
+#else                                                   /* POSIX's, which fills the buffer */
+    const char *text = buffer;
+    if (strerror_r(abs((int)UNFIX(a1)), buffer, sizeof buffer)) snprintf(buffer, sizeof buffer, "error %d", abs((int)UNFIX(a1)));
+#endif
     RETURN(intern(text, strlen(text), &vm));
 }
 
