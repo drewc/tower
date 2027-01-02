@@ -99,7 +99,7 @@ step_wasm() {                           # gerbil1 in ENGINE makes the same outpu
     files=$(find "$tmp/output1/lib" -type f | wc -l)
     make_wasm gerbil1
     build "$tmp/gerbil1-wasm" "$GERBIL/src/bootstrap" "$tmp/output-wasm"
-    diff -r "$tmp/output1/lib" "$tmp/output-wasm/lib" > "$tmp/log" || fail "other output in WebAssembly" "$tmp/log"
+    diff -r "$tmp/output0/lib" "$tmp/output-wasm/lib" > "$tmp/log" || fail "other output in WebAssembly" "$tmp/log"
     echo "Bootstrap of Gerbil: the same $files files in WebAssembly, $ENGINE"
 }
 
