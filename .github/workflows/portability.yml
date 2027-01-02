@@ -33,6 +33,32 @@ jobs:
       - name: Check
         run: |
           s=0; make -k -j4 check CC=$CC > check.log 2>&1 || s=$?
-          grep -nE "FAIL|\*\*\*|rror:|^skipped:" check.log | head -60; tail -30 check.log; exit $s
+          grep -A12 -E "FAIL|^error" check.log | head -120; tail -30 check.log; exit $s
         env: {CC: "${{ matrix.cc }}"}
 
+
+  freebsd:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/freebsd-vm@v1
+        with:
+          usesh: true
+          prepare: pkg install -y gmake python3 node
+          run: |
+            cc --version
+            s=0; gmake -k -j4 CC=cc > build.log 2>&1 || s=$?
+            grep -nE "error|Error|\*\*\*" build.log | head -40; tail -15 build.log; [ $s = 0 ] || exit $s
+            gmake -k -j4 check CC=cc > check.log 2>&1 || s=$?
+            grep -A12 -E "FAIL|^error" check.log | head -120; tail -30 check.log; exit $s
+
+  macos:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cc --version; s=0; gmake -k -j3 CC=cc > build.log 2>&1 || s=$?
+          grep -nE "error|Error|\*\*\*" build.log | head -60; tail -15 build.log; exit $s
