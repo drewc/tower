@@ -1110,7 +1110,10 @@
              library)))))
 ;; What the compiler keeps for that. The forms that define macros at the top level that was expanded last; or #f, if a macro made one of them.
 (define syntax-forms '())
-(define (note-syntax-form! x) (set! syntax-forms (and syntax-forms (eq? (strip x) x) (cons x syntax-forms))))
+;; What eval gets to define the program's macros. A macro made by a macro can't be given: a program for Gambit goes on without it, as
+;; the other way, all of its forms expanded again, left its eval without (gambit).
+(define (note-syntax-form! x)
+  (set! syntax-forms (and syntax-forms (if (eq? (strip x) x) (cons x syntax-forms) (and gambit-program? syntax-forms)))))
 (define library-forms (make-table))      ; name -> (syntax-forms module . its definition, with what it includes in place, and without conditions)
 
 (define (note-library-file name path) (void))   ; for the REPL: src/r7rs-repl.scm

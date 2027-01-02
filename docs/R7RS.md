@@ -432,7 +432,7 @@ so the Scheme that Gerbil writes for Gambit is compiled as it is, one `include` 
 - In a file that says `(declare (not safe))`, `for-each` is `##for-each`, which ends at anything that is not a pair. Other declarations of safety change nothing.
 - `c-declare`, `c-lambda`, `c-define-type`, `c-initialize` and `##c-code` of `(gambit-syntax)` are Gambit's interface to C, see *C in Gerbil programs* in docs/GERBIL.md.
   A file that has them is a module of its own: its static functions and macros do not clash with those of others.
-- Gambit's `namespace` is there only as far as `std/ffi` needs: a listed name can also be called with the prefix before it. Definitions keep their short names, so two modules can't each have their own, and the forms without names or with new names change nothing.
+- Gambit's `namespace` is there only as far as `std/ffi` needs: a listed name can also be called with the prefix before it. Definitions keep their short names, so two modules can't each have their own, and the forms without names or with new names change nothing. `eval` does not know the prefixed names, nor other macros that a macro made.
 
 ## (tower specialize)
 

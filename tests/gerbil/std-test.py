@@ -48,6 +48,8 @@ def run(test):
         env = dict(os.environ, TARGET=target, STD=std, TEST=test, PRIVATE=private, TMPDIR="/tmp", GERBIL_HOME=directory + ("/installed" if target == "C" else "/installed-js"), GERBIL_GSC="true", GERBIL_PATH=directory + "/home",
                    GERBIL_LOADPATH=":".join([directory + "/lib-" + target + "/lib", directory + "/output1/lib", directory + "/src"]))
         env["PATH"] = env["GERBIL_HOME"] + "/bin:" + env["PATH"]
+        if target == "js":      # the library for JavaScript: a process may use Gerbil's own modules there for C and for js (expander/module.ss)
+            env["GERBIL_BUILD_PREFIX"] = directory + "/lib-js"
         start, seconds = time.time(), max(limit, slow.get(test, 0))
         command = ["unshare", "-c", "--keep-caps", "-m", "sh", "-c", PRIVATE, "sh", "timeout", "-k", "5", str(seconds), gerbil, here + "/std-test.ss"]
         with open(out + "/" + test.replace("/", "_"), "wb+") as log:
