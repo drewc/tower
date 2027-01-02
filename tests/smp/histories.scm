@@ -158,10 +158,13 @@
   (lambda () (make-cell 0))
   (lambda (c random i)
     (let ((old (random 3)) (new (random 3)))
+      ;; An operation is over when the others can see it, not when its processor has gone on: on ARM a store may still wait
+      ;; there when the clock is read. So a fence before the end, and before the beginning, too.
+      (define (fenced thunk) (lambda () (%in-order!) (let ((result (thunk))) (%in-order!) result)))
       (case (random 4)
-        ((0) (record 'write new (lambda () (set-cell-value! c new))))
-        ((1 2) (record 'cas (cons old new) (lambda () (%record-cas! c 1 old new))))
-        (else (record 'read #f (lambda () (cell-value c)))))))
+        ((0) (record 'write new (fenced (lambda () (set-cell-value! c new)))))
+        ((1 2) (record 'cas (cons old new) (fenced (lambda () (%record-cas! c 1 old new)))))
+        (else (record 'read #f (fenced (lambda () (cell-value c))))))))
   0
   (lambda (state o)
     (case (op-name o)
