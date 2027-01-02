@@ -35,7 +35,7 @@
 (check (map file-size (list (at "a/z") (at "a/b/x") (at "none"))) '(5 0 #f))
 (check (file-time (at "none")) #f)
 (check (< 1.7e9 (file-time (at "a/z")) ) #t)
-(check (begin (run-program "touch" "-d" "@1000000000.25" (at "a/z")) (file-time (at "a/z"))) 1000000000.25)
+(check (begin (run-program "touch" "-d" "2001-09-09T01:46:40.25Z" (at "a/z")) (file-time (at "a/z"))) 1000000000.25)
 
 (rename-file (at "a/z") (at "y"))
 (check (read-file (at "y")) "12345")

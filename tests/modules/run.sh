@@ -193,7 +193,7 @@ cd "$tmp"; mkdir collectors
 { echo '(export put)'; for i in $(seq 200); do echo "(define (put-$i x y) (set-car! x (cons y y)) (set-cdr! x (list y $i)) (put (car x) y))"; done; echo '(define (put x y) (if (pair? x) (put-1 x y) y))'; } >collectors/m.scm
 for gc in copying generational; do
     TOWER_STORE=$tmp/store TOWER_GC=$gc "$root/build/tower-compiler" --library "$root/lib/" --module "$tmp/collectors/m.scm" || fail "store: $gc"
-    ls store | wc -l >>counts
+    echo $(ls store | wc -l) >>counts          # without the blanks that BSD's wc puts before
 done
 [ "$(echo $(cat counts))" = "$(head -n 1 counts) $((2 * $(head -n 1 counts)))" ] && [ "$(head -n 1 counts)" -gt 1 ] && echo "modules: one store for two collectors ok" ||
     fail "store: $(echo $(cat counts)) objects for one collector, and for both"

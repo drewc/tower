@@ -69,7 +69,8 @@ def stop_all_on_signals():
 
 def prepare():
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    libc.prctl(1, signal.SIGKILL)               # PR_SET_PDEATHSIG: do not outlive us
+    if hasattr(libc, 'prctl'):                  # only Linux has it
+        libc.prctl(1, signal.SIGKILL)           # PR_SET_PDEATHSIG: do not outlive us
 
 
 def run(command, seconds, megabytes, input=b'', env=None, output=OUTPUT):

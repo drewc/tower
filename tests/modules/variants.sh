@@ -25,7 +25,7 @@ sources() {                             # what they print
 }
 build() { "$tower" main.scm -o "$1" "-Df_f=main_with_$2" "-Df_mU23g=module_with_$2" >"$1.log" 2>&1 || { fail "does not build: $1"; cat "$1.log"; }; }
 stopped() {                             # name options: starts a build, and returns when it is about to link
-    STOP=$1 build "$1" "$2" & pid=$!
+    (export STOP=$1; build "$1" "$2") & pid=$!        # exported by hand: not every sh does it before a function
     until [ -e "$1.ready" ]; do kill -0 $pid 2>/dev/null || { fail "$1 has not linked"; return; }; sleep 0.01; done
 }
 go() { : >"$1.go"; wait $pid; }
