@@ -3,7 +3,8 @@
 ;;; The reader of (gambit) gives objects for #!optional and the like; like keywords, they are constants for `eval'.
 (define-library (gambit-syntax)
   (export lambda define declare include define-macro |##fast-call| |##meta-info| |##namespace| namespace define-structure c-declare c-initialize c-define-type c-lambda define-cond-expand-feature define-type %gambit-define-type define-type-of-thread |##c-code| |##c-module| c-define
-          |##inline-host-expression| |##inline-host-statement| |##host-eval| |##host-exec| |##host-decl| host-eval host-exec host-decl)
+          |##inline-host-expression| |##inline-host-statement| |##host-eval| |##host-exec| |##host-decl| host-eval host-exec host-decl
+          macro-vector-slot macro-struct-slot macro-force-vars macro-auto-force macro-no-force macro-no-check macro-if-auto-forcing macro-if-s8vector macro-if-s16vector macro-if-u16vector macro-if-s32vector macro-if-u32vector macro-if-s64vector macro-if-u64vector macro-if-f32vector)
   (import (except (scheme base) define lambda include) (rename (only (scheme base) define lambda include) (define r7:define) (lambda r7:lambda) (include r7:include))
           (scheme case-lambda) (scheme char) (scheme cxr) (tower host) (tower syntax) (rename (only (tower declare) declare) (declare tower:declare)) (only (tower core) %named-special %keyword? %string->keyword %keyword->string))
   (begin
@@ -105,15 +106,23 @@
         ((_ (interrupts-enabled) d ...) (begin (tower:declare (interrupts-enabled)) (declare d ...)))
         ((_ (not interrupts-enabled) d ...) (begin (tower:declare (not interrupts-enabled)) (declare d ...)))
         ((_ other d ...) (declare d ...))))
-    ;; Gambit's own macros are procedures here.
+    ;; (gambit) has what Gambit's _gambit#.scm defines (see gambit/_gambit#.scm), so that including it adds nothing: also by the
+    ;; path that path-expand makes of ~~lib/, which is of no file here. No Gambit needs to be installed.
+    (define-for-syntax gambit-sharp?
+      (r7:lambda (name)
+        (and (string? name)
+             (let ((end (string-length name)) (tail "/lib/_gambit#.scm"))
+               (or (string=? name "~~lib/_gambit#.scm")
+                   (and (> end (string-length tail)) (string=? (substring name (- end (string-length tail)) end) tail)))))))
     (define-syntax include
       (r7:lambda (x)
         (syntax-case x ()
-          ((_ "~~lib/_gambit#.scm") #'(begin))
+          ((_ name) (gambit-sharp? (syntax->datum #'name)) #'(begin))
           ((_ file ...) #'(r7:include file ...)))))
     (define-syntax |##namespace| (syntax-rules () ((_ . any) (begin))))
     (define-syntax namespace (syntax-rules () ((_ . any) (begin))))
     )
+  (include "_gambit-syntax#.scm")
   ;; JavaScript written as text. A text that we know becomes a call of our own procedure; any other goes to JavaScript.
   (include "gambit-known.scm")
   (begin

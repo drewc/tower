@@ -1,0 +1,27 @@
+;; sharp.scm: what (include "~~lib/_gambit#.scm") brings, in a program and in what it evaluates, also by the path that path-expand makes of ~~lib/.
+;; Each question is (show n datum), as in read.scm: sharp.txt holds Gambit's answers.
+(include "~~lib/_gambit#.scm")
+
+(define (show n x)
+  (write n) (display " ") (write x) (newline))
+
+(show 1 (list (macro-type-fixnum) (macro-type-mem1) (macro-type-special) (macro-type-mem2) (macro-type-subtyped)))
+(show 2 (list (macro-subtype-vector) (macro-subtype-flonum) (macro-subtype-ovector? 4) (macro-subtype-ovector? 19) (macro-subtype-bvector? 19) (macro-subtype-bvector? 4)))
+(show 3 (let ((f (macro-make-fifo)))
+          (macro-fifo-insert-at-tail! f 2) (macro-fifo-insert-at-head! f 1) (macro-fifo-insert-at-tail! f 3) (macro-fifo-insert-at-tail! f 4)
+          (let* ((all (list-copy (macro-fifo->list f))) (a (macro-fifo-advance! f)) (head (macro-fifo-remove-head! f)) (rest (list-copy (macro-fifo->list f)))
+                 (last (macro-fifo-advance-to-tail! f)))
+            (list all a (car head) rest last (macro-fifo-remove-all! f) (macro-fifo->list f)))))
+(show 4 (let ((f (macro-make-fifo))) (macro-fifo-insert-at-head! f 'a) (macro-fifo-insert-at-tail! f 'b) (macro-fifo->list f)))
+(define-structure point x y)
+(show 5 (let ((v (vector 1 2)) (p (make-point 3 4)))
+          (macro-vector-slot 0 v 9) (macro-struct-slot 2 p 8)
+          (list (macro-vector-slot 0 v) v (macro-struct-slot 1 p) (point-y p))))
+(show 6 (list (macro-max-fixnum32) (macro-EXIT-CODE-OK) (macro-EXIT-CODE-USAGE) (macro-EXIT-CODE-CONFIG) (macro-direction-in) (macro-direction-out) (macro-direction-inout) (macro-device-kind)))
+(show 7 (list (macro-inexact-+pi/2) (macro-inexact--0) (macro-inexact-+1/4) (macro-fnv1a-prime-32bits) (macro-fnv1a-offset-basis-fixnum32)))
+(show 8 (list (macro-force-vars (car) 1) (macro-auto-force 2) (macro-if-s8vector 'yes 'no) (macro-if-auto-forcing 'forcing 'noforcing)))
+(show 9 (list (eq? (macro-absent-obj) (macro-absent-obj)) (macro-unbound1-obj) (macro-unbound2-obj) (eq? (macro-unused-obj) (macro-deleted-obj))))
+(show 10 (eval '(begin (include "~~lib/_gambit#.scm") (list (macro-type-mem2) (macro-EXIT-CODE-OK)))))
+(show 11 (eval `(begin (include ,(path-expand "~~lib/_gambit#.scm")) (list (macro-type-mem2) (let ((f (macro-make-fifo))) (macro-fifo-insert-at-tail! f 5) (macro-fifo->list f))))))
+(show 12 (let ((p (open-input-string "ab\ncd"))) (read-char p) (read-char p) (read-char p) (read-char p)
+           (list (macro-character-input-port? p) (macro-character-port-rlines p) (- (+ (macro-character-port-rchars p) (macro-character-port-rlo p)) (macro-character-port-rcurline p)))))

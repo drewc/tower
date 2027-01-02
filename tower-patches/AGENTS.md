@@ -41,7 +41,8 @@ the repository, and correct this file.
 - **Prefix new global names**: `wasm-` in the WebAssembly back end, `js-` in the JavaScript files, `%js-` and `%gambit-` in the libraries. The compiler's files share one
   space of names, and git does not notice when two branches define the same one.
 - **Licenses**: Tower is `Apache-2.0 OR LGPL-2.1-or-later`. The JavaScript back end may port parts of Gambit's JavaScript runtime: keep their notices and mark
-  them `Apache-2.0 OR LGPL-2.1-only`. `lib/gambit/` has no code of Gambit's.
+  them `Apache-2.0 OR LGPL-2.1-only`. In `lib/gambit/`, only `_gambit#.scm` and `_gambit-syntax#.scm` have code of Gambit's, with Marc Feeley's
+  notice, under `Apache-2.0 OR LGPL-2.1-only`; code ported from Gambit goes in such a file, not into the other files.
 
 ## The machine
 

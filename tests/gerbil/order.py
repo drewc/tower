@@ -19,8 +19,8 @@ def names(module):
             continue
         place = os.path.dirname(path)
         # comments go; so do strings, where a name is no import, but not before we have the paths of include
-        text = re.sub(r'("(?:\\.|[^"\\])*")|;[^\n]*', lambda m: m.group(1) or "", open(path, errors="replace").read())
-        for x in re.findall(r"(?<![^\s()\[\]'])(:std/[^\s()\[\]]+|\.\.?/[^\s()\[\]\"]+)", re.sub(r'"(?:\\.|[^"\\])*"', '""', text)):
+        text = re.sub(r'(#\\.|"(?:\\.|[^"\\])*")|;[^\n]*', lambda m: m.group(1) or "", open(path, errors="replace").read())
+        for x in re.findall(r"(?<![^\s()\[\]'])(:std/[^\s()\[\]]+|\.\.?/[^\s()\[\]\"]+)", re.sub(r'#\\.|"(?:\\.|[^"\\])*"', '""', text)):
             found.append(x[5:] if x[0] == ":" else os.path.normpath(os.path.join(os.path.relpath(place, directory), x)))
         todo += [os.path.join(place, x) for x in re.findall(r'\(include "([^"~]+)"\)', text)]
     return [x for x in found if x in known and x != module]

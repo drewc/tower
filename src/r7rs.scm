@@ -724,8 +724,11 @@
                 (let ((path (source-path (text->utf8 name) (place-of (list x)))))
                   (if (not (there? path)) (r7rs-error (string-append "there is no file " path ":") x))
                   (read-source-file path fold? (member (let ((place (place-of (list x)))) (if place (car place) source-file)) gambit-paths))))
-              ;; Gambit's own macros, which some programs include, are procedures here.
-              (if gambit-program? (filter (lambda (name) (not (string=? (text->utf8 name) "~~lib/_gambit#.scm"))) names) names)))
+              ;; What Gambit's _gambit#.scm defines is in (gambit), see lib/gambit/_gambit#.scm: including it adds nothing, also by the path that
+              ;; path-expand makes of ~~lib/, whether a Gambit is installed there or not.
+              (if gambit-program?
+                  (filter (lambda (name) (let ((s (text->utf8 name))) (not (or (string=? s "~~lib/_gambit#.scm") (string-suffix? "/lib/_gambit#.scm" s))))) names)
+                  names)))
 (define (include-forms fold?)            ; they stand where the word `include' does
   (lambda (x)
     (check-form (list? x) x)

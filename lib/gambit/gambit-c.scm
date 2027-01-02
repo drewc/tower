@@ -125,21 +125,38 @@ static inline void ___free_strings(char ***strings) { free(*strings); }
       (and (< i (string-length line)) (char=? (string-ref line i) #\#)
            (let* ((j (skip-blanks line (+ i 1))) (word (word-at line j)))
              (cons word (word-at line (skip-blanks line (+ j (string-length word))))))))))
-(define-for-syntax include-guarded?       ; is all of the text between `#ifndef X' `#define X' and its end? Then it is the same in every module
+(define-for-syntax blank-or-comment?
+  (r7:lambda (line)
+    (let ((i (skip-blanks line 0)))
+      (or (= i (string-length line)) (and (< (+ i 1) (string-length line)) (char=? (string-ref line i) #\/) (memv (string-ref line (+ i 1)) '(#\/ #\*)))))))
+(define-for-syntax include-guarded?       ; is all of the text between `#ifndef X' `#define X' and the `#endif' that ends it?
   (r7:lambda (text)
-    (let first ((l (lines text)) (guard #f))
+    (let before ((l (lines text)) (guard #f) (depth 0))
       (and (pair? l)
-           (let ((d (directive (car l))))
-             (cond ((not d) (first (cdr l) guard))
-                   (guard (and (string=? (car d) "define") (string=? (cdr d) guard)))
-                   (else (and (string=? (car d) "ifndef") (first (cdr l) (cdr d))))))))))
+           (let* ((d (directive (car l))) (word (if d (car d) "")))
+             (cond ((= depth 0) (cond ((string=? word "ifndef") (before (cdr l) (cdr d) 1))
+                                      ((blank-or-comment? (car l)) (before (cdr l) guard 0))
+                                      ;; the lines of a comment before the guard
+                                      ((and (not d) (not (contains? (car l) ";")) (not (contains? (car l) "{"))) (before (cdr l) guard 0))
+                                      (else #f)))
+                   (guard (and (string=? word "define") (string=? (cdr d) guard) (before (cdr l) #f depth)))
+                   ((member word '("if" "ifdef" "ifndef")) (before (cdr l) #f (+ depth 1)))
+                   ((string=? word "endif")
+                    (if (> depth 1) (before (cdr l) #f (- depth 1))
+                        (let after ((l (cdr l))) (or (null? l) (and (blank-or-comment? (car l)) (after (cdr l)))))))
+                   (else (before (cdr l) #f depth))))))))
+(define-for-syntax ffi-guarded '())       ; (text . renames) of the guarded texts that we have seen
 (define-for-syntax note-names            ; what a c-declare defines that another module has, too, gets a name of its own
   (r7:lambda (text)
+    (define guarded? (include-guarded? text))
+    (define again? (and guarded? (assoc text ffi-guarded)))   ; the C compiler takes only the first: its names are ours
+    (define before ffi-renamed)
+    (if again? (set! ffi-renamed (append (cdr again?) ffi-renamed)))
     (let loop ((l (lines text)) (rest text))
       (if (pair? l)
           (let ((line (car l)))
             (if (and (> (string-length line) 6) (string=? (substring line 0 6) "static") (not (word-char? (string-ref line 6))))
-                (let* ((name (and (not (contains? text "#ifndef ___GERBIL_FFI")) (not (include-guarded? text)) (static-function rest)))    ; with a guard they are the same everywhere
+                (let* ((name (and (not (contains? text "#ifndef ___GERBIL_FFI")) (not again?) (static-function rest)))    ; with that guard, or again under a guard of their own, they are the same everywhere
                        (there (and name (assoc name ffi-functions))))
                   (cond ((not name))
                         ((not there) (set! ffi-functions (cons (cons name ffi-module) ffi-functions)))
@@ -148,7 +165,10 @@ static inline void ___free_strings(char ***strings) { free(*strings); }
             (let ((macro (defined-macro line)))       ; a macro is for its module: one of Gerbil's tests has its own `kill'
               (if (and macro (not (assoc macro ffi-renamed)))
                   (set! ffi-renamed (cons (cons macro (string-append macro "_" (number->string (ffi-next)))) ffi-renamed))))
-            (loop (cdr l) (if (pair? (cdr l)) (substring rest (+ (string-length line) 1) (string-length rest)) "")))))))
+            (loop (cdr l) (if (pair? (cdr l)) (substring rest (+ (string-length line) 1) (string-length rest)) "")))))
+    (if (and guarded? (not again?))
+        (set! ffi-guarded (cons (cons text (let new ((l ffi-renamed)) (if (eq? l before) '() (cons (car l) (new (cdr l))))))
+                                ffi-guarded)))))
 
 ;; ---- Types ----
 (define-for-syntax ffi-same

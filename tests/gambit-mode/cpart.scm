@@ -12,3 +12,5 @@
 (define new-cell2 (c-lambda () cell2* "___return(malloc(8));"))
 (c-declare "#ifndef TWICE_H\n#define TWICE_H\nstatic int twice(int x) { return 2 * x; }\n#endif\n")
 (define (part-twice x) ((c-lambda (int) int "___return(twice(___arg1));") x))
+(c-declare "#ifndef _GNU_SOURCE\n#define _GNU_SOURCE\n#endif\n#include <stdio.h>\nstatic int guard_probe(void) { return 2; }\n")
+(define part-helper (c-lambda () int "___return(guard_probe());"))

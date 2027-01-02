@@ -4,7 +4,7 @@ read.scm asks about how Gambit reads (##names, keywords, #! objects, characters,
 labels, vectors) and lambda.scm about #!optional, #!rest and #!key, values.scm about several values, c.scm about C (with cpart.scm; Gambit compiles these),
 interrupts.scm about (declare (not interrupts-enabled)), which Gambit compiles, too. Gambit's answers are in the .txt files,
 so Gambit is not needed; a question that Gambit refuses (a syntax error stops the whole file) is not in these files.
-vectors.scm asks the vectors of other numbers than bytes and flonums.
+vectors.scm asks the vectors of other numbers than bytes and flonums, sharp.scm about _gambit#.scm.
 Each question file is put in a temporary directory with program.scm (the Gambit library is that of lib/gambit/),
 and the programs are compiled by Tower --gambit at the same time, with OPT=-O0.
 Accepted differences are in known.txt, as "read N answer" or "lambda N answer": the answer of ours for question N that differs from Gambit's and is accepted.
@@ -24,7 +24,7 @@ import tempfile
 here = os.path.dirname(os.path.abspath(__file__))
 root = os.path.abspath(here + "/../..")
 resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-programs = ("read", "lambda", "values", "c", "vectors", "interrupts")
+programs = ("read", "lambda", "values", "c", "vectors", "interrupts", "sharp")
 wasm = "--wasm" in sys.argv
 if wasm:
     programs = tuple(p for p in programs if p != "c")     # there is no C
@@ -87,7 +87,7 @@ def check(tower):
     known = {}                                      # (program, number): accepted answer of ours
     if os.path.exists(here + "/known.txt"):
         for line in open(here + "/known.txt"):
-            m = re.match(r"^(read|lambda|values|c|vectors|interrupts) (\d+) (.*?)(?: ; .*)?$", line.rstrip("\n"))
+            m = re.match(r"^(read|lambda|values|c|vectors|interrupts|sharp) (\d+) (.*?)(?: ; .*)?$", line.rstrip("\n"))
             if m:
                 known[m[1], int(m[2])] = m[3]
     total, bad, accepted, lines = 0, 0, 0, []
