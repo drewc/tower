@@ -28,7 +28,7 @@ timeout 120 "$root/bin/tower" -c "$here/operations.scm" -o "$tmp/operations.c" |
 for flags in "-O2" "-O1 -DCHECK_HEAP -DBLOCK_BYTES=32768" "-O0" "-O1 -g -fsanitize=address,undefined" "-O1 -g -fsanitize=thread"; do
     case $QUICK$flags in yes-O2|-*) ;; *) continue ;; esac
     if [ "$flags" = -O2 ]; then OPT=-O2 "$root/bin/tower" "$tmp/operations.c" -o "$tmp/operations"     # from the store of objects, if it is there
-    else ${CC:-gcc} -std=gnu23 -w -I"$root/runtime/c" $flags "$tmp/operations.c" "$root"/runtime/c/*.c -o "$tmp/operations" -lpthread -lm; fi &&
+    else ${CC:-gcc} -std=gnu2x -w -I"$root/runtime/c" $flags "$tmp/operations.c" "$root"/runtime/c/*.c -o "$tmp/operations" -lpthread -lm -ldl; fi &&
         timeout 120 "$tmp/operations" >"$tmp/out" 2>&1 || fail "operations, $flags"
 done
 timeout 120 "$root/bin/tower" run "$here/operations.scm" >"$tmp/out" 2>&1 || fail "tower run operations.scm"
@@ -40,7 +40,7 @@ timeout 60 "$root/bin/tower" -c "$tmp/large.scm" -o "$tmp/large.c" >"$tmp/out" 2
     "$tmp/large" >"$tmp/out" 2>&1 || fail "operations in several parts"
 grep -q '^#if IN_PART(' "$tmp/large.c" || fail "large.scm is compiled in one part"
 # All parts with one command, as somebody would who has only the C files
-timeout 300 ${CC:-gcc} -std=gnu23 -O0 -w -fno-math-errno -I"$root/runtime/c" "$tmp/large.c" "$root"/runtime/c/*.c -lpthread -lm -o "$tmp/large" >"$tmp/out" 2>&1 &&
+timeout 300 ${CC:-gcc} -std=gnu2x -O0 -w -fno-math-errno -I"$root/runtime/c" "$tmp/large.c" "$root"/runtime/c/*.c -lpthread -lm -ldl -o "$tmp/large" >"$tmp/out" 2>&1 &&
     "$tmp/large" >"$tmp/out" 2>&1 || fail "all parts compiled at once"
 echo "low: operations done"
 

@@ -140,7 +140,7 @@ TOWERDIR ?= $(PREFIX)/lib/tower
 install: all
 	mkdir -p "$(DESTDIR)$(PREFIX)/bin" $(patsubst %,"$(DESTDIR)$(TOWERDIR)/%",bin build lib runtime src)
 	cp -p bin/tower "$(DESTDIR)$(TOWERDIR)/bin"
-	cp -p build/tower-compiler build/tower-r7rs build/version build/about build/runtime.a $(wildcard build/no-relr build/no-unique build/need-ucontext) "$(DESTDIR)$(TOWERDIR)/build"
+	cp -p build/tower-compiler build/tower-r7rs build/version build/about build/runtime.a $(wildcard build/no-relr build/no-unique build/no-start-stop-gc build/need-ucontext) "$(DESTDIR)$(TOWERDIR)/build"
 	cp -R lib/. "$(DESTDIR)$(TOWERDIR)/lib"
 	cp -R runtime/c runtime/wasm runtime/js "$(DESTDIR)$(TOWERDIR)/runtime"
 	# lib/ includes some of the compiler's files: eval and the front end
@@ -176,6 +176,8 @@ build/runtime.a: $(RUNTIME:%=build/%.o)
 	    then rm -f build/no-relr; else : >build/no-relr; fi; rm -f build/relr build/relr.log
 	@# binutils before 2.35 does not know `unique' sections: then a C file's tables are kept or dropped as one (IN_TABLE in vm.h)
 	@if printf '.section x,"a",%%progbits,unique,1\n' | $(CC) -c -x assembler - -o build/unique.o 2>/dev/null; then rm -f build/no-unique; else : >build/no-unique; fi; rm -f build/unique.o
+	@# GNU ld before 2.37 does not know start-stop-gc: it warns, each time, and keeps all tables
+	@if printf 'int main(void){return 0;}' | LC_ALL=C $(CC) -Wl,-z,start-stop-gc -x c - -o build/ssgc >build/ssgc.log 2>&1 && ! grep -q 'start-stop-gc ignored' build/ssgc.log; then rm -f build/no-start-stop-gc; else : >build/no-start-stop-gc; fi; rm -f build/ssgc build/ssgc.log
 	@# musl has no getcontext and the others: libucontext has them (Alpine: apk add libucontext-dev)
 	@if printf '#include <ucontext.h>\nint main(void){ucontext_t c; return getcontext(&c);}\n' | $(CC) -x c - -o build/uc >/dev/null 2>&1; then rm -f build/need-ucontext; else : >build/need-ucontext; fi; rm -f build/uc
 

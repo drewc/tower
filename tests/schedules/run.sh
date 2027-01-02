@@ -23,11 +23,11 @@ limited() {
     fi
 }
 
-cc="${CC:-gcc} -std=gnu23 -w $optimize -DEXPLORE -I$root/runtime/c"
+cc="${CC:-gcc} -std=gnu2x -w $optimize -DEXPLORE -I$root/runtime/c"
 object() {                              # name program library: to be linked with explore.a
     "$root/build/tower-compiler" --steps "$here/$2.scm" --library "$3" -o "$tmp/$1.c" && $cc -c "$tmp/$1.c" -o "$tmp/$1.o"
 }
-link() { $cc "$@" "$root/build/explore.a" -lpthread -lm; }
+link() { $cc "$@" "$root/build/explore.a" -lpthread -lm -ldl; }
 object operations operations "$root/lib/" & object reduction reduction "$root/lib/" & wait
 object channels channels "$root/lib/" & object cleanup cleanup "$root/lib/" & wait
 link "$tmp/operations.o" -o "$tmp/operations" && link "$tmp/reduction.o" -o "$tmp/reduction" &&

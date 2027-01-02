@@ -71,7 +71,7 @@ try 65 "another garbage collector" env TOWER_GC= "$root/build/tower-compiler-gen
 refuses() {                             # text file.c... : it says that, and makes no program
     text=$1; shift
     rm -f mixed
-    if gcc -std=gnu23 -w -I"$root/runtime/c" "$@" -o mixed -lm -lpthread >out 2>&1 || ! grep -qF -- "$text" out; then
+    if gcc -std=gnu2x -w -I"$root/runtime/c" "$@" -o mixed -lm -lpthread -ldl >out 2>&1 || ! grep -qF -- "$text" out; then
         failed=$((failed + 1)); echo "FAILED: linked, or without the words $text: $*"; head -20 out
     fi
 }
@@ -80,7 +80,7 @@ printf '#include "vm.h"\nLINKED_MODULES(0);\n' >modules.c
 refuses "undefined reference to \`f__main'" main.c "$root/build/runtime.a"
 refuses "undefined reference to \`f__main_generational'" plain.c "$root/build/runtime-generational.a"
 refuses "multiple definition of \`linked_modules'" main.c modules.c "$root/build/runtime-generational.a"
-try 0 "" gcc -std=gnu23 -w -I"$root/runtime/c" main.c "$root/build/runtime-generational.a" -o fits -lm -lpthread
+try 0 "" gcc -std=gnu2x -w -I"$root/runtime/c" main.c "$root/build/runtime-generational.a" -o fits -lm -lpthread -ldl
 try 0 "generations: " env TOWER_STATS=1 ./fits
 
 [ $failed = 0 ] && echo "the choice of the collector: ok"

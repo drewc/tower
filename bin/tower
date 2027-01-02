@@ -91,6 +91,8 @@ relocations=-Wl,-z,pack-relative-relocs
 # What a program does not use of the library stays out: docs/RUNTIME.md, "What gets into an executable".
 # It leaves the entries of dropped code in .debug_frame, which is small if it is compressed.
 collect=-Wl,-z,start-stop-gc,--gc-sections,--compress-debug-sections=zlib       # one word, -z first: src/run.scm knows it
+[ ! -f "$root/build/no-start-stop-gc" ] || collect=-Wl,--gc-sections,--compress-debug-sections=zlib
+ucontext=; [ ! -f "$root/build/need-ucontext" ] || ucontext=-lucontext      # musl: see the Makefile
 case $LDFLAGS in *-fuse-ld=*) relocations= collect= ;; esac   # gold does not know them, and stops
 optimize=${OPT:--O2} output= options= only_c= input= debug= link= define= language= strictly= safely= whole= stage= gambit= wasm= host= loadable=
 
@@ -571,7 +573,7 @@ case $input in *.c) whole=1 ;; *) check_built; ! hides "$input" || whole=1 ;; es
 if [ -z "$whole$debug$steps" ]; then    # the compiler links, and calls us with --archive
     # A program that modules are loaded into keeps all of the runtime and the library, and they can find it.
     [ -z "$host" ] || { collect=-Wl,--export-dynamic; options="$options --native-abi $(native_abi)"; }
-    export LIBRARY_OPT="$optimize" OPT="${OPT:--O3}" LIBRARY_CFLAGS="$CFLAGS" CFLAGS="$CFLAGS$define" LINK="$relocations $collect $link $LDFLAGS" TOWER="$0" TOWER_COMPILER="$compiler"
+    export LIBRARY_OPT="$optimize" OPT="${OPT:--O3}" LIBRARY_CFLAGS="$CFLAGS" CFLAGS="$CFLAGS$define" LINK="$relocations $collect $link $LDFLAGS $ucontext" TOWER="$0" TOWER_COMPILER="$compiler"
     set --
     if [ -n "$gambit" ] && [ -n "$objects$host" ]; then     # (gambit) is linked, not compiled: the same for all such programs
         case " $options " in *" --no-eval "*) without=--no-eval ;; *) without= ;; esac
@@ -601,7 +603,7 @@ esac
 sed '/^#include "vm.h"$/q' "$c" | grep -q '^#define GENERATIONAL 1$' && generational=-generational CFLAGS="$CFLAGS -DGENERATIONAL=1" || generational=
 
 link="$relocations $define $link $LDFLAGS $(sed -n '2s/^.*LINK=\(.*\) \*\/$/\1/p' "$c") -lpthread -lm -ldl"
-[ ! -f "$root/build/need-ucontext" ] || link="$link -lucontext"
+link="$link $ucontext"
 # Options of GCC that another compiler may not have: each only if this one knows it
 known() { if ${CC:-gcc} -Werror "$1" -E -x c /dev/null >/dev/null 2>&1; then echo "$1"; fi; }
 # C23, or its name before the compilers agreed on one (clang before 18, gcc before 14: -std=gnu2x)

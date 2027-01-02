@@ -20,7 +20,7 @@ fail() {                                # what ../limited-run says comes last
 # ---- Programs that work
 
 variant() {                             # name flags
-    ${CC:-gcc} -std=gnu23 -w -I"$root/runtime/c" $2 "$tmp/$program.c" "$root"/runtime/c/*.c -o "$tmp/$1" -lpthread -lm
+    ${CC:-gcc} -std=gnu2x -w -I"$root/runtime/c" $2 "$tmp/$program.c" "$root"/runtime/c/*.c -o "$tmp/$1" -lpthread -lm -ldl
 }
 export TSAN_OPTIONS="suppressions=$here/../threads/tsan.supp"
 export ASAN_OPTIONS=detect_leaks=0      # what is alive at the end is not released

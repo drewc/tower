@@ -534,7 +534,7 @@
   (shell (library-archive exact?) (compiler-command) " " (quoted object) (object-files modules)
          (string-append* (map (lambda (o) (string-append " " (quoted o))) module-objects))
          (if wasm-with-modules? " -Wl,--whole-archive \"$library\" -Wl,--no-whole-archive" " \"$library\"") " $LINK" options
-         " -lpthread -lm -o " (quoted output) " && objcopy --wildcard -N 'k_*' -N 's_*' " (quoted output)))
+         " -lpthread -lm -ldl -o " (quoted output) " && objcopy --wildcard -N 'k_*' -N 's_*' " (quoted output)))
 (define (make-executable shell program units exact? output kept)
   (with-temporary-directory
     (lambda (directory)

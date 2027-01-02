@@ -17,7 +17,7 @@ fail() { failed=1; echo "FAILED: $1${2:+, status $2}"; }     # status 124: the t
 c() { [ -e "$tmp/$1.c" ] || "$root/bin/tower" -c "$here/$1.scm" -o "$tmp/$1.c" || exit 1; }
 variant() {                             # name flags program
     c $3
-    ${CC:-gcc} -std=gnu23 -w -I"$root/runtime/c" $2 "$tmp/$3.c" "$root"/runtime/c/*.c -o "$tmp/$1" -lpthread -lm || exit 1
+    ${CC:-gcc} -std=gnu2x -w -I"$root/runtime/c" $2 "$tmp/$3.c" "$root"/runtime/c/*.c -o "$tmp/$1" -lpthread -lm -ldl || exit 1
 }
 run() { timeout 300 "$tmp/$1" >"$tmp/out" 2>&1 || { fail "$1${2:+, cores: $2}" $?; tail -n 20 "$tmp/out"; }; }
 all_cores() { for cores in 1 3 ""; do TOWER_CORES=$cores run $1 ${cores:-all}; done; echo "numbers: $1 done"; }

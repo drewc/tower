@@ -52,7 +52,7 @@ OPT=-O1 again a/p out; cmp optimized out || fail "with another option"
 echo 1 >broken; for f in kept/*; do cp broken "$f"; done; ( again a/p out ) >/dev/null 2>&1 && fail "objects are not taken from there"     # or else this test says nothing
 
 # All of the headers that generated C can include are in the names of the objects: these four, see set_key in bin/tower, and compile-object
-printf '#include "vm.h"\n#include "hostcall.h"\n' | gcc -std=gnu23 -MM -I"$root/runtime/c" -x c - | tr -s ' \\' '\n' | sed -n 's|.*/runtime/c/||p' | sort -u >headers
+printf '#include "vm.h"\n#include "hostcall.h"\n' | gcc -std=gnu2x -MM -I"$root/runtime/c" -x c - | tr -s ' \\' '\n' | sed -n 's|.*/runtime/c/||p' | sort -u >headers
 [ "$(tr '\n' ' ' <headers)" = "$(printf 'host.h\nhostcall.h\nvm.h\nword.h\n' | sort | tr '\n' ' ')" ] || { fail "other headers:"; cat headers; }
 
 # Host code: kept too, but not if it includes a file of somebody else, or can tell when it is compiled

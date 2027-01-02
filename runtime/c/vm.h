@@ -33,6 +33,15 @@
 #endif
 
 #include "word.h"
+/* As the probe of the Makefile and bin/tower, for whoever compiles without them: GCC before 15 has no musttail, and clang
+** does not take it between functions with different parameters. See below, TOWER_TRAMPOLINE. */
+#ifndef TOWER_TRAMPOLINE
+# if defined(__clang__) || !defined(__has_attribute)
+#  define TOWER_TRAMPOLINE 1
+# elif !__has_attribute(musttail)
+#  define TOWER_TRAMPOLINE 1
+# endif
+#endif
 #include <stdarg.h>
 
 /* For each function gcc writes a table that tells how to find its caller. We need none, but gdb does. This tells the
@@ -912,7 +921,11 @@ __attribute__((cold)) void rt_stopped(int *pause);
 ** frame there takes up to 13 times as much as on ours, but usually less than 8
 ** (gcc -fstack-usage).
 */
-#if defined(__OPTIMIZE__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+#if defined(TOWER_TRAMPOLINE)
+/* Direct functions call each other at the end with a plain `return' then, and not every compiler makes that a jump: GCC 11 and clang run out of
+** stack. So they are not entered, and the segments do all the work. */
+# define DIRECT_BYTES   ((word)0)
+#elif defined(__OPTIMIZE__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
 # define DIRECT_BYTES   (vm.direct_bytes)
 #else                                                       /* the frames of C are much larger: up to 67 times */
 # define DIRECT_BYTES   (vm.direct_bytes / 8)

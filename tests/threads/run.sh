@@ -38,7 +38,7 @@ fi
     { echo "FAILED: records.scm does not compile, or not all of its 7 fields are raw"; exit 1; }
 
 variant() {                             # name flags [program]
-    ${CC:-gcc} -std=gnu23 -w -I"$root/runtime/c" $2 "$tmp/${3:-stress}.c" "$root"/runtime/c/*.c -o "$tmp/$1" -lpthread -lm
+    ${CC:-gcc} -std=gnu2x -w -I"$root/runtime/c" $2 "$tmp/${3:-stress}.c" "$root"/runtime/c/*.c -o "$tmp/$1" -lpthread -lm -ldl
 }
 variant plain -O2 &
 variant tiny "-O2 -DBLOCK_BYTES=32768" &

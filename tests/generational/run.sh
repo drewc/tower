@@ -24,7 +24,7 @@ sh "$here/own.sh" || failed=1
 for p in threads/old threads/records generational/lists; do
     f=tests/$p.scm p=${p#*/}
     { TOWER_GC=generational build/tower-compiler "$f" --library lib/ -o "$tmp/$p.c" &&
-        gcc -std=gnu23 -w -O1 -DGENERATIONAL=1 -DCHECK_HEAP -DBLOCK_BYTES=65536 -Iruntime/c "$tmp/$p.c" runtime/c/*.c -o "$tmp/$p" -lm -lpthread; } &
+        gcc -std=gnu2x -w -O1 -DGENERATIONAL=1 -DCHECK_HEAP -DBLOCK_BYTES=65536 -Iruntime/c "$tmp/$p.c" runtime/c/*.c -o "$tmp/$p" -lm -lpthread -ldl; } &
 done; wait
 for p in old records lists; do for cores in 1 3 ""; do
     TOWER_CORES=$cores tests/limited-run 300 "$tmp/$p" 2 >"$tmp/out" 2>&1 || { failed=1; echo "FAILED: marks, $p, cores: ${cores:-all}"; tail -n 20 "$tmp/out"; }

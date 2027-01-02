@@ -9,14 +9,14 @@ tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM                  # with the line above: clean up then, too
 limited=$here/../limited-run             # as timeout, but it says where a program was that hangs
-cc="${CC:-gcc} -std=gnu23 -w -I$root/runtime/c"
+cc="${CC:-gcc} -std=gnu2x -w -I$root/runtime/c"
 failed=0
 fail() { failed=$((failed + 1)); echo "FAILED: $1"; grep -v '^ok' "$tmp/out" | cut -c1-1000 | head -n 30; }
 language() { case $1 in states|control) echo --tower ;; *) echo --core ;; esac; }
 sources() { for p; do "$root/bin/tower" $(language $p) -c "$here/$p.scm" -o "$tmp/$p.c" || exit 1; done; }
 # runtime NAME FLAGS: all of it, in one object. program NAME FLAGS PROGRAM: linked with that runtime.
 runtime() { $cc $2 -r -nostdlib "$root"/runtime/c/*.c -o "$tmp/runtime-$1.o"; }
-program() { $cc $2 "$tmp/$3.c" "$tmp/runtime-$1.o" -o "$tmp/$3-$1" -lpthread -lm; }
+program() { $cc $2 "$tmp/$3.c" "$tmp/runtime-$1.o" -o "$tmp/$3-$1" -lpthread -lm -ldl; }
 # run PROGRAM VARIANT CORES SCALE [seconds]
 run() {
     TOWER_CORES=$3 "$limited" ${5:-120} "$tmp/$1-$2" $4 >"$tmp/out" 2>&1 && grep -q "^$1: done" "$tmp/out" && ! grep -q 'Sanitizer' "$tmp/out" ||
@@ -42,7 +42,7 @@ for p in $all; do
     program plain -O1 $p & program tiny "-O1 -DBLOCK_BYTES=32768" $p & program strict -O1 $p & program hurried -O1 $p & wait
     program checked "-O1 -DCHECK_HEAP -DBLOCK_BYTES=65536" $p & program addresses "-O1 -g -fsanitize=address,undefined -DBLOCK_BYTES=65536" $p &
     program races "-O1 -g -fsanitize=thread" $p & wait
-    $cc -fsanitize=thread "$tmp/$p.c" -O1 -g "$tmp/runtime-races-usual.o" -o "$tmp/$p-races-usual" -lpthread -lm || exit 1
+    $cc -fsanitize=thread "$tmp/$p.c" -O1 -g "$tmp/runtime-races-usual.o" -o "$tmp/$p-races-usual" -lpthread -lm -ldl || exit 1
 done
 for v in plain:10 tiny:3 strict:10 hurried:3 checked:1 addresses:1 races:1 races-usual:1; do
     for p in $all; do for cores in 1 2 3 16; do run $p ${v%:*} $cores ${v#*:} 600; done; done
@@ -84,7 +84,7 @@ try() {
             from=$d/program.c; "$root/build/$compiler" "$here/$2.scm" --library "$d/lib/" -o "$from" || { echo "FAILED: the mistake $1 does not compile"; return; } ;;
         esac
     fi
-    ${CC:-gcc} -std=gnu23 -w -I"$d/c" $3 "$from" "$d"/c/*.c -o "$d/program" -lpthread -lm || { echo "FAILED: the mistake $1 does not compile"; return; }
+    ${CC:-gcc} -std=gnu2x -w -I"$d/c" $3 "$from" "$d"/c/*.c -o "$d/program" -lpthread -lm -ldl || { echo "FAILED: the mistake $1 does not compile"; return; }
     for i in $(seq 20); do
         if ! right "$d" $4 $5 $2; then
             [ -n "$6" ] && echo "found the mistake $1 in run $i: $(why "$d")" || echo "FAILED: $1, without a mistake, run $i: $(why "$d")"
