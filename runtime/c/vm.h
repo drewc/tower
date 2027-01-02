@@ -829,16 +829,16 @@ static inline double ROUNDED(double x) { __asm__("" : IN_FLONUM_REGISTER(x)); re
 /* ---- Complex numbers ------------------------------------------------------------------------- */
 
 /* The parts of (x + yi) / (u + vi) and the magnitude of x + yi, step by step as lib/r7rs/complex.scm computes them. gcc finds
-** what both parts have in common. */
+** what both parts have in common. Each product is rounded by itself: ARM64 compilers would fuse it with the sum. */
 static inline double quotient_real(double x, double y, double u, double v)
 {
-    if (__builtin_fabs(u) >= __builtin_fabs(v)) { double r = v / u, d = u + v * r; return (x + y * r) / d; }
-    else                                        { double r = u / v, d = v + u * r; return (x * r + y) / d; }
+    if (__builtin_fabs(u) >= __builtin_fabs(v)) { double r = v / u, d = u + ROUNDED(v * r); return (x + ROUNDED(y * r)) / d; }
+    else                                        { double r = u / v, d = v + ROUNDED(u * r); return (ROUNDED(x * r) + y) / d; }
 }
 static inline double quotient_imag(double x, double y, double u, double v)
 {
-    if (__builtin_fabs(u) >= __builtin_fabs(v)) { double r = v / u, d = u + v * r; return (y - x * r) / d; }
-    else                                        { double r = u / v, d = v + u * r; return (y * r - x) / d; }
+    if (__builtin_fabs(u) >= __builtin_fabs(v)) { double r = v / u, d = u + ROUNDED(v * r); return (y - ROUNDED(x * r)) / d; }
+    else                                        { double r = u / v, d = v + ROUNDED(u * r); return (ROUNDED(y * r) - x) / d; }
 }
 static inline double complex_magnitude(double x, double y)
 {
@@ -847,7 +847,7 @@ static inline double complex_magnitude(double x, double y)
     double large = a < b ? b : a, small = a < b ? a : b;
     if (large == 0.0) return small;                     /* 0, or a nan, which is not larger than 0 */
     double q = small / large;
-    return large * __builtin_sqrt(1.0 + q * q);
+    return large * __builtin_sqrt(1.0 + ROUNDED(q * q));
 }
 
 
