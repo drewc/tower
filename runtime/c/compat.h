@@ -113,6 +113,29 @@ static inline int own_executable(char *path, size_t size)
 #endif
 #endif
 
+/* ---- What Linux shows of a process in files, each string ended by a zero byte -------------------------------- */
+
+#ifndef __linux__
+#include <stdio.h>
+#include <string.h>
+/* As open, but /proc/self/cmdline and environ (lib/files.scm, lib/r7rs/system.scm) are made when they are opened. */
+static inline int open_or_proc(const char *path, int flags, int mode, char **arguments)
+{
+    extern char **environ;
+    char **strings = !strcmp(path, "/proc/self/cmdline") ? arguments : !strcmp(path, "/proc/self/environ") ? environ : NULL;
+    if (!strings) return open(path, flags, mode);
+    FILE *f = tmpfile();
+    if (!f) return -1;
+    for (; *strings; strings++) fwrite(*strings, 1, strlen(*strings) + 1, f);
+    int fd = fflush(f) ? -1 : dup(fileno(f));
+    fclose(f);
+    if (fd >= 0) fcntl(fd, F_SETFD, FD_CLOEXEC), lseek(fd, 0, SEEK_SET);
+    return fd;
+}
+#else
+# define open_or_proc(path, flags, mode, arguments) open(path, flags, mode)
+#endif
+
 /* ---- Two ends of a signal that can be polled: writing 8 bytes to [1] makes [0] readable ------------------ */
 
 #ifdef __APPLE__

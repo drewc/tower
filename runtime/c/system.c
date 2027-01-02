@@ -406,24 +406,7 @@ SEGMENT(rt_error_text)
 }
 
 #ifndef __linux__
-/* What Linux shows of this process in files, each string ended by a zero byte (lib/files.scm, lib/r7rs/system.scm), made when
-** it is opened. */
 static char **arguments;                                  /* of main, below */
-static int open_file(const char *path, int flags, int mode)
-{
-    extern char **environ;
-    char **strings = !strcmp(path, "/proc/self/cmdline") ? arguments : !strcmp(path, "/proc/self/environ") ? environ : NULL;
-    if (!strings) return open(path, flags, mode);
-    FILE *f = tmpfile();
-    if (!f) return -1;
-    for (; *strings; strings++) fwrite(*strings, 1, strlen(*strings) + 1, f);
-    int fd = fflush(f) ? -1 : dup(fileno(f));
-    fclose(f);
-    if (fd >= 0) fcntl(fd, F_SETFD, FD_CLOEXEC), lseek(fd, 0, SEEK_SET);
-    return fd;
-}
-#else
-# define open_file open
 #endif
 
 /* (%open path mode): 0 read, 1 write, 2 write an executable, 3 write at the end of a file that only we may read */
@@ -435,7 +418,7 @@ SEGMENT(rt_open)
     char path[PATH_BYTES];
     int error = c_path(a1, path);
     if (error) RETURN(FIX(error));
-    int fd = REPLAYED('o', open_file(path, flags[UNFIX(a2)] | O_CLOEXEC, a2 == FIX(2) ? 0777 : a2 == FIX(3) ? 0600 : 0666));
+    int fd = REPLAYED('o', open_or_proc(path, flags[UNFIX(a2)] | O_CLOEXEC, a2 == FIX(2) ? 0777 : a2 == FIX(3) ? 0600 : 0666, arguments));
     RETURN(FIX(fd < 0 ? -REPLAYED('e', errno) : fd));
 }
 

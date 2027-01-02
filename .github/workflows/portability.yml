@@ -54,7 +54,7 @@ jobs:
             grep -A12 -E "FAIL|^error" check.log | head -120; tail -30 check.log; exit $s
 
   macos:
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4

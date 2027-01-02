@@ -42,6 +42,8 @@
 #include <unistd.h>
 
 #include "../runtime/c/word.h"
+#include "../runtime/c/compat.h"
+static char **own_arguments;
 
 
 /* ======================================================================== */
@@ -1632,7 +1634,7 @@ static word open_file(word path, word mode)
     char *name = checked(malloc(n + 1));
     memcpy(name, STRING_BYTES(path), n);
     name[n] = 0;
-    word fd = system_result(open(name, flags, mode == FIX(2) ? 0777 : 0666));
+    word fd = system_result(open_or_proc(name, flags, mode == FIX(2) ? 0777 : 0666, own_arguments));
     free(name);
     return fd;
 }
@@ -2369,6 +2371,7 @@ static void initialize(void)
 
 int main(int argc, char **argv)
 {
+    own_arguments = argv;
     if (argc < 2) {
         fprintf(stderr, "usage: %s program.scm arg...\n", argv[0]);
         return 64;
