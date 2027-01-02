@@ -34,10 +34,10 @@
   "    int v6 = a.ss_family == AF_INET6; if (i < 0) return v6 ? 16 : 4;"
   "    return (v6 ? ((struct sockaddr_in6 *)&a)->sin6_addr.s6_addr : (unsigned char *)&((struct sockaddr_in *)&a)->sin_addr)[i];"
   "}") (wasm ""))
-(define-host (tcp-open (host string) (port int) (server int) (reuse int)) int (c "tcp_open(host, port, server, reuse)") (wasm "-1"))
-(define-host (tcp-accept-descriptor (fd int)) int (c "tcp_accept(fd)") (wasm "-1"))
-(define-host (tcp-port-of (fd int) (peer int)) int (c "tcp_port_of(fd, peer)") (wasm "-1"))
-(define-host (tcp-byte-of (fd int) (peer int) (i int)) int (c "tcp_byte_of(fd, peer, i)") (wasm "-1"))
+(define-host (os:tcp-open (host string) (port int) (server int) (reuse int)) int (c "tcp_open(host, port, server, reuse)") (wasm "-1"))
+(define-host (os:tcp-accept-descriptor (fd int)) int (c "tcp_accept(fd)") (wasm "-1"))
+(define-host (os:tcp-port-of (fd int) (peer int)) int (c "tcp_port_of(fd, peer)") (wasm "-1"))
+(define-host (os:tcp-byte-of (fd int) (peer int) (i int)) int (c "tcp_byte_of(fd, peer, i)") (wasm "-1"))
 (define-own-structure macro-type-socket-info type:socket-info (new-socket-info family port address) socket-info? (1 socket-info-family set-socket-info-family!) (2 socket-info-port-number set-socket-info-port-number!) (3 socket-info-address set-socket-info-address!))
 (define (tcp-fail code who arguments) (raise (make-gambit-exception 'os-exception 'procedure who 'arguments arguments 'message #f 'code code)))
 (define (address-and-port text default)   ; "host:port", "[host]:port" or "*"
@@ -54,7 +54,7 @@
       (list (car where) (or (cdr where) 0) (setting "eol-encoding" l) (option (string->keyword "reuse-address") l #t)))))
 (define (tcp-port fd name)                ; a port for both directions
   (let ((p (bytes->source (bytevector) name)))
-    (set-source-child! p (new-child 0 -1 0)) (set-source-from! p fd) (set-source-to! p (copy-descriptor fd)) (set-source-out! p (open-output-u8vector))
+    (set-source-child! p (new-child 0 -1 0)) (set-source-from! p fd) (set-source-to! p (tcp-copy-descriptor fd)) (set-source-out! p (open-output-u8vector))
     (set-source-more! p (lambda () (more-of-process p)))
     p))
 (define (open-tcp-client x)
@@ -75,7 +75,8 @@
           (begin (wait-for-input fd)
                  (if (not (= (source-from p) fd)) (|##eof|)
                      (let ((c (tcp-accept-descriptor fd)))
-                       (cond ((>= c 0) (tcp-port c (list 'tcp-client (cadr (source-name p)))))
+                       (cond ((not (= (source-from p) fd)) (if (>= c 0) (close-descriptor c)) (|##eof|))    ; closed meanwhile
+                             ((>= c 0) (tcp-port c (list 'tcp-client (cadr (source-name p)))))
                              ((memv c '(-11 -4 -103)) (loop))         ; nobody there after all
                              (else (tcp-fail c 'read (list p)))))))))))
 (define (socket-info-of p fd peer who)

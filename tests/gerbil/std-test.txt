@@ -9,9 +9,9 @@ both fail ensemble/svc/sys/repl-test  Gambit's REPL
 both skip C/(import-test|build-test)  C-target-only: header import and C build
 
 # In JavaScript, as in Gerbil's own src/gerbil/js/test/std.mjs, which runs them on Gambit's back end: what is left out, and what fails there, too.
-js skip (ffi|shell)\b.*  want C or processes
-js skip os/(?!socket|sockaddr).*  the same
-js skip net/(ssl|smtp|repl)\b.*  the same
+js skip ffi\b.*  wants C
+js skip os/(?!socket|sockaddr|process-test).*  the same
+js skip net/(ssl|smtp)\b.*  the same
 js skip ensemble/(network/tls|keystore/persistent)\b.*  the same
 js fail cli/getopt-test  std/os/pid and signal are C
 js fail ensemble/agent-test  write-ahead logs in SQLite

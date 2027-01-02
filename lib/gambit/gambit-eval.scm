@@ -111,7 +111,11 @@
 (define-host (os:link-path (from string) (to string)) int (c "symlink(from, to)") (wasm "(%change-files 4 from to)"))
 (define-host (os:remove-path (path string)) int (c "remove(path)") (wasm "(let ((n (%change-files 0 path \"\"))) (if (= n 0) 0 (%change-files 1 path \"\")))"))
 (define-host (os:real-path (path string)) (maybe (owned string)) (c "realpath(path, NULL)") (wasm "(let ((r (%real-path path))) (if (fixnum? r) #f r))"))
-(define-host (|##os-getpid|) int (c "getpid()") (wasm "1"))
+(define-host (os:getpid) int (c "getpid()") (wasm "1"))
+(define-host (os:getppid) int (c "getppid()") (wasm "0"))
+;; The engine's own, where it has them: node, deno, bun. A page is one process, and has 1, with no parent.
+(define (|##os-getpid|) (if (= (in-javascript?) 1) (js-pid) (os:getpid)))
+(define (|##os-getppid|) (if (= (in-javascript?) 1) (js-ppid) (os:getppid)))
 ;; Gambit takes a relative path from `current-directory', a parameter; the system from the directory where the program began.
 (define (at path) (if (or (= 0 (string-length path)) (slash? (string-ref path 0)) (eq? (current-directory) first-directory)) path (path-append (current-directory) path)))
 (define (file-stat path follow what) (os:file-stat (at path) follow what))

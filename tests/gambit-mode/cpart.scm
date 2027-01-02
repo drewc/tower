@@ -10,3 +10,5 @@
 (c-define-type cell2 "long")
 (c-define-type cell2* (pointer cell2 (cell2*) "ffi_free"))
 (define new-cell2 (c-lambda () cell2* "___return(malloc(8));"))
+(c-declare "#ifndef TWICE_H\n#define TWICE_H\nstatic int twice(int x) { return 2 * x; }\n#endif\n")
+(define (part-twice x) ((c-lambda (int) int "___return(twice(___arg1));") x))

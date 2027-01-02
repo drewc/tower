@@ -69,7 +69,7 @@
     string-prefix? string-suffix? |##string-prefix?| |##string-suffix?| |##string-contains| |##string-set!| |##char=?| |##gensym| |##fxmax| |##least-fixnum|
     |##cpxnum?| |##ratnum?| |##mutable?| inexact->exact bitwise-and bitwise-ior arithmetic-shift condition-variable-signal! |##make-source| |##source?|
     |##source-code| |##source-locat| file-info? file-info-type file-info-mode file-info-size file-info-last-modification-time |##file-info| |##file-info-type|
-    |##file-info-mode| |##file-info-size| |##file-info-last-modification-time| |##os-getpid| create-temporary-directory file-last-modification-time tty? object->string make-list
+    |##file-info-mode| |##file-info-size| |##file-info-last-modification-time| |##os-getpid| |##os-getppid| |##port-device| create-temporary-directory file-last-modification-time tty? object->string make-list
     (rename |n:##fxxor| |##fxxor|) f64vector f64vector? f64vector-length
     any concatenate count every filter! first fold fold-right partition partition! remove remove! second
     vector-any vector-every vector-fold vector-fold-right promise?
@@ -101,7 +101,7 @@
     |##make-psettings| |##psettings->device-flags| |##os-device-open-raw-from-fd| |##make-raw-device-port| |##wait-for-io!| macro-raw-device-port-rdevice-condvar
     macro-raw-device-port-wdevice-condvar macro-raw-device-port-type macro-raw-device-port-id macro-raw-device-port-specific
     |##gc| host-info host-info? host-info-name host-info-aliases host-info-addresses |##load-module-or-file|
-    file-exists? open-binary-input-file open-binary-output-file |##open-predefined| user-info user-info? user-info-name user-info-uid user-info-gid user-info-home user-info-shell
+    file-exists? open-binary-input-file open-binary-output-file |##open-predefined| |##open-procedure-port| user-info user-info? user-info-name user-info-uid user-info-gid user-info-home user-info-shell
     open-input-process open-output-process call-with-input-process call-with-output-process process-pid get-environment-variables output-port? close-output-port |##close-input-port| |##close-output-port|
     process-device |##os-device-process-fork-function| |##os-device-process-pid| |##os-device-process-signal| |##os-device-process-status| |##make-io-condvar-for-event|
     foreign-released? foreign-release! foreign-tags |##foreign-release!| |##foreign-released?| |##foreign-tags| |##locat-end-position| |##path->container| input-port-characters-buffered continuation? get-output-string
