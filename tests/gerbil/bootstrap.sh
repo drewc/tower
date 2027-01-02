@@ -113,7 +113,8 @@ step_std() {                            # the library, natively, by gerbil2
 
 step_std_wasm() {                       # the library in ENGINE, the same as the native one
     [ -n "$ENGINE" ] || fail "std-wasm needs ENGINE"
-    std "$tmp/gerbil1-wasm" "$tmp/std-wasm"
+    make_wasm gerbil2                   # the compiler that made std: src/bootstrap is older than the sources here
+    std "$tmp/gerbil2-wasm" "$tmp/std-wasm"
     files=$(find "$tmp/std/lib" -type f | wc -l)
     diff -r "$tmp/std/lib" "$tmp/std-wasm/lib" > "$tmp/log" || fail "another library in WebAssembly" "$tmp/log"
     echo "Library of Gerbil: the same $files files in WebAssembly, $ENGINE"
