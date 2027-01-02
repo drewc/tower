@@ -50,7 +50,9 @@ jobs:
           run: |
             cc --version; sysctl hw.physmem
             gmake -j2 CC=cc build/stage1.c build/runtime.a 2>&1 | tail -3
-            (ulimit -v 3000000; CC=cc OPT=-O1 sh -x bin/tower build/stage1.c -o /tmp/x > /tmp/trace 2>&1) && echo ok || echo "status $?"; cut -c1-200 /tmp/trace | grep -v "^+ \[" | tail -45; ls -la /tmp/x || true
+            sed -i.orig 's/^export root temporary parts plain frames flags link vectorize; /echo m1 >\&2\nexport root temporary parts plain frames flags link vectorize\necho m2 >\&2\n/; s/^compile_part=.$/echo m3 >\&2\n&/; s/^set_key "\$frames \$flags \$link" /echo m4 >\&2\n&/' bin/tower
+            (ulimit -v 3000000; CC=cc OPT=-O1 sh -x bin/tower build/stage1.c -o /tmp/x > /tmp/trace 2>&1) && echo ok || echo "status $?"; cut -c1-200 /tmp/trace | grep -v "^+ \[" | tail -12
+            echo 'x=$(false || :); ! false 2>/dev/null || :; export x; echo A; f() { if false >/dev/null 2>&1; then echo; fi; }; v="a $(f)"; echo B; export v; echo C' > /tmp/t.sh; sh -ex /tmp/t.sh || echo "status $?"
             exit 1
             s=0; gmake -k -j2 check CC=cc > check.log 2>&1 || s=$?
             grep -A12 -E "FAIL|^error" check.log | head -120; tail -30 check.log; exit $s
