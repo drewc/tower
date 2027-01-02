@@ -618,7 +618,7 @@ flags="$cstd $trampoline $(known -ftrack-macro-expansion=0) $(known -fseparate-n
 case $output in *.a) flags="$flags -ffunction-sections -fdata-sections" ;; esac      # see collect
 [ ! -f "$root/build/no-unique" ] || flags="$flags -DNO_UNIQUE_SECTIONS"
 case $flags in *-fsanitize*) frames= ;; *) frames=-DFRAMES_FOR_GDB ;; esac       # for what we generate: see vm.h. -g has sanitizers, too
-cc() { ${CC:-gcc} $flags -I"$root/runtime/c" "$@"; }
+link_c() { ${CC:-gcc} $flags -I"$root/runtime/c" "$@"; }         # not `cc': with CC=cc it would call itself
 
 # ccache knows a part again only if it has the same path as last time. But if there is something of this name, it is not ours.
 parts=$output.tower
@@ -649,9 +649,7 @@ compile_missing() {
         else printf '%s\n\n' "$name"; fi
     done | tr '\n' '\0' | xargs -0 -r -P "${JOBS:-$(nproc)}" -n 2 sh -c 'kept=$1; '"$1"' && { [ -z "$kept" ] || [ -s "$temporary/$0.others" ] || { cp "$temporary/$0.o" "$kept.$$" && mv "$kept.$$" "$kept"; }; }'
 }
-# (not with `known', in $( ): the sh of FreeBSD 15 ends the whole script there, without a word)
-vectorize=-ftree-vectorize
-! ${CC:-gcc} -Werror -fvect-cost-model=dynamic -E -x c /dev/null >/dev/null 2>&1 || vectorize="$vectorize -fvect-cost-model=dynamic"
+vectorize="-ftree-vectorize $(known -fvect-cost-model=dynamic)"
 export root temporary parts plain frames flags link vectorize; directory=$(dirname "$c") base=$(basename "$c"); export directory base
 
 # Parts with counted loops (src/counted.scm) are compiled for vector instructions; for others, that only takes time.
@@ -680,7 +678,7 @@ if [ -z "$runtime" ] || [ -n "$debug$CFLAGS" ] || [ ! -f "$runtime" ]; then
 fi
 case $output in
     *.a) ar rcs "$output" "$temporary"/*.o ;;
-    *)   cc "$temporary"/*.o ${runtime:+"$runtime"} -o "$output" $link
+    *)   link_c "$temporary"/*.o ${runtime:+"$runtime"} -o "$output" $link
          objcopy --wildcard -N 'k_*' -N 's_*' "$output" ;;      # only the parts needed the names of places (vm.h) in the data
 esac
 # tools/prune takes those first that were not used for the longest time
