@@ -605,7 +605,7 @@ sed '/^#include "vm.h"$/q' "$c" | grep -q '^#define GENERATIONAL 1$' && generati
 link="$relocations $define $link $LDFLAGS $(sed -n '2s/^.*LINK=\(.*\) \*\/$/\1/p' "$c") -lpthread -lm -ldl"
 link="$link $ucontext"
 # Options of GCC that another compiler may not have: each only if this one knows it
-known() { if ${CC:-gcc} -Werror "$1" -E -x c /dev/null >/dev/null 2>&1; then echo "$1"; fi; return 0; }   # the sh of FreeBSD, else, with set -e
+known() { if ${CC:-gcc} -Werror "$1" -E -x c /dev/null >/dev/null 2>&1; then echo "$1"; fi; }
 # C23, or its name before the compilers agreed on one (clang before 18, gcc before 14: -std=gnu2x)
 cstd=$(known -std=gnu23); [ -n "$cstd" ] || cstd=$(known -std=gnu2x)
 # Segments jump to each other with musttail (GCC 15, clang 18). Without one (GCC 14 and older), they return to a loop instead: slower
@@ -649,7 +649,9 @@ compile_missing() {
         else printf '%s\n\n' "$name"; fi
     done | tr '\n' '\0' | xargs -0 -r -P "${JOBS:-$(nproc)}" -n 2 sh -c 'kept=$1; '"$1"' && { [ -z "$kept" ] || [ -s "$temporary/$0.others" ] || { cp "$temporary/$0.o" "$kept.$$" && mv "$kept.$$" "$kept"; }; }'
 }
-vectorize="-ftree-vectorize $(known -fvect-cost-model=dynamic)"
+# (not with `known', in $( ): the sh of FreeBSD 15 ends the whole script there, without a word)
+vectorize=-ftree-vectorize
+! ${CC:-gcc} -Werror -fvect-cost-model=dynamic -E -x c /dev/null >/dev/null 2>&1 || vectorize="$vectorize -fvect-cost-model=dynamic"
 export root temporary parts plain frames flags link vectorize; directory=$(dirname "$c") base=$(basename "$c"); export directory base
 
 # Parts with counted loops (src/counted.scm) are compiled for vector instructions; for others, that only takes time.
