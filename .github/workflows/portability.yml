@@ -45,13 +45,14 @@ jobs:
       - uses: vmactions/freebsd-vm@v1
         with:
           usesh: true
-          mem: 12288
+          mem: 8192
           prepare: pkg install -y gmake python3 node
           run: |
-            cc --version
-            s=0; gmake -k -j2 CC=cc > build.log 2>&1 || s=$?
-            grep -nE "error|Error|\*\*\*" build.log | head -40; tail -15 build.log; [ $s = 0 ] || exit $s
-            gmake -k -j2 check CC=cc > check.log 2>&1 || s=$?
+            cc --version; sysctl hw.physmem
+            (while sleep 10; do echo "free pages $(sysctl -n vm.stats.vm.v_free_count)"; ps -axo rss,comm | sort -rn | head -2; done) &
+            gmake -j2 CC=cc 2>&1 | cut -c1-200 | grep -v warning
+            [ -x build/tower-r7rs ] || exit 1
+            s=0; gmake -k -j2 check CC=cc > check.log 2>&1 || s=$?
             grep -A12 -E "FAIL|^error" check.log | head -120; tail -30 check.log; exit $s
 
   macos:
@@ -61,5 +62,5 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build
         run: |
-          cc --version; s=0; gmake -k -j3 CC=cc > build.log 2>&1 || s=$?
+          cc --version; s=0; make -k -j3 CC=cc > build.log 2>&1 || s=$?
           grep -nE "error|Error|\*\*\*" build.log | head -60; tail -15 build.log; exit $s
