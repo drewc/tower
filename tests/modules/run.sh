@@ -151,7 +151,7 @@ compiled() {   # what; runs main.scm and shows what has been compiled
     sed -i 's/(a (a x))/(a x)/' b.scm;                                     compiled "b"
     echo "one ; more" >texts/t.txt;                                        compiled "an included text, after a semicolon"
     echo two >texts/t.txt;                                                 compiled "an included text"
-    CFLAGS=-DNOTHING compiled "other options"
+    (export CFLAGS=-DNOTHING; compiled "other options")      # before a function, an older dash does not export it
     compiled "the first options"
     rm $modules/c.o;                                                         compiled "a file has disappeared"
     echo broken >$modules/b.interface;                                       compiled "a damaged interface"
