@@ -15,9 +15,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef __linux__
 #include <sys/syscall.h>
+#endif
 #include <sys/wait.h>
 #include <unistd.h>
+#include "compat.h"
 #include "runtime.h"
 
 #define FAIL(name, a, b)  TRAP(FALSE, intern(name, sizeof name - 1, &vm), a, b)
@@ -148,6 +151,9 @@ SEGMENT(rt_real_path)
     char path[PATH_BYTES], real[PATH_MAX];
     int error = c_path(a1, path);
     if (error) RETURN(FIX(error));
+#ifndef __linux__
+    if (!strcmp(path, "/proc/self/exe") && own_executable(path, sizeof path)) RETURN(FIX(-ENOENT));
+#endif
     sword n = REPLAYED_BYTES('p', real, realpath(path, real) ? (sword)strlen(real) : -errno);
     if (n <= 0) RETURN(FIX(n));
     word s;
@@ -192,7 +198,11 @@ static sword start_program(char **words, int output, int fd[2])
         if (ends[0] >= 0) close(ends[0]);
         return -error;
     }
+#ifdef __linux__
     fd[0] = syscall(SYS_pidfd_open, process, 0);
+#else
+    fd[0] = process_descriptor(process);
+#endif
     fd[1] = ends[0];
     return process;
 }

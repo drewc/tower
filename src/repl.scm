@@ -693,7 +693,7 @@
        (let ((f (try (lambda () (value name)) (lambda (c) #f)))) (and (procedure? f) (label-of f)))))
 (define (label-of f)                     ; `procedure-name' in lib/debug.scm; ours in backend-c.scm is another one
   (let ((name (vector-ref (%closure-parts f) 0))) (if (symbol? name) name (%part f 0))))
-(define this-program "\"/proc/$PPID/exe\"")   ; for the shell that we start
+(define this-program "\"${TOWER_SELF:-/proc/$PPID/exe}\"")   ; for the shell that we start
 (define (code-in-library kind label)
   (with-temporary-directory
     (lambda (directory)

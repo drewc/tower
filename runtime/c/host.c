@@ -10,6 +10,7 @@
 #include <sys/mman.h>
 #include <ucontext.h>
 #include <unistd.h>
+#include "compat.h"
 #include "host.h"
 #include "runtime.h"
 #ifdef __SANITIZE_ADDRESS__

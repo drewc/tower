@@ -34,6 +34,7 @@ SEGMENT(rt_replay) { RETURN(FALSE); }                   /* (%replay operation a 
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#include "compat.h"
 
 /*
 ** What we are doing. In a debugger (LIVE), the program has stopped, and time with it:
@@ -97,7 +98,12 @@ static void put_byte(int b)
     if (at + 1 >= record + record_size) {
         size_t used = at - record;
         if (ftruncate(record_file, record_size + CHUNK)) fatal("cannot write the log");
+#ifdef __linux__
         record = mremap(record, record_size, record_size + CHUNK, MREMAP_MAYMOVE);
+#else
+        munmap(record, record_size);                    /* it is a file: map it again */
+        record = mmap(NULL, record_size + CHUNK, PROT_READ | PROT_WRITE, MAP_SHARED, record_file, 0);
+#endif
         if (record == MAP_FAILED) record = 0, fatal("cannot write the log");
         record_size += CHUNK;
         at = record + used;

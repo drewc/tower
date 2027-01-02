@@ -26,6 +26,7 @@
 #include <sys/mman.h>
 #include <ucontext.h>
 #include <unistd.h>
+#include "compat.h"
 #include "runtime.h"
 
 #ifdef GENERATIONAL
@@ -241,13 +242,23 @@ static void free_block(size_t b)
     if (b < first_free) first_free = b;
 }
 
+/* Give the pages back to the system: when they are next touched, they are zeros. Only Linux says so of MADV_DONTNEED. */
+static void forget_pages(void *p, size_t bytes)
+{
+#ifdef __linux__
+    madvise(p, bytes, MADV_DONTNEED);
+#else
+    if (mmap(p, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != p) fatal("out of memory");
+#endif
+}
+
 /* Give the memory of free blocks beyond the first `keep` back to the system. */
 static void release_memory(size_t keep)
 {
     for (size_t b = 0; b < blocks_top; b++)
         if (block[b].use == FREE && block[b].dirty) {
             if (keep) { keep--; continue; }
-            madvise(BLOCK_START(b), BLOCK_BYTES, MADV_DONTNEED);
+            forget_pages(BLOCK_START(b), BLOCK_BYTES);
             block[b].dirty = 0;
         }
 }
@@ -1062,7 +1073,7 @@ static void check_heap(const char *when)
 {
     size_t bytes = HEAP_BLOCKS * BLOCK_WORDS / 8;
     if (!starts) starts = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-    madvise(starts, bytes, MADV_DONTNEED);
+    forget_pages(starts, bytes);
     for (int pass = 0; pass < 2; pass++)
         for (size_t b = 0; b < blocks_top; b++) {
             if (block[b].use != SMALL && block[b].use != LARGE && block[b].use != STILL) continue;

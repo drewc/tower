@@ -24,9 +24,12 @@
 ** (Work stealing: Blumofe, Leiserson, FOCS 1994.)
 */
 #define _GNU_SOURCE
+#ifdef __linux__
 #include <sys/prctl.h>
+#endif
 #include <time.h>
 #include <unistd.h>
+#include "compat.h"
 #include "runtime.h"
 #include "explore.h"
 
@@ -1101,7 +1104,9 @@ void start_scheduler(void)
     return;
 #endif
     start_polling();
+#ifdef __linux__
     prctl(PR_SET_TIMERSLACK, 1000, 0, 0, 0);            /* else Linux wakes us up to 50 microseconds late. Inherited by those we start */
+#endif
     pthread_condattr_t monotonic;
     pthread_condattr_init(&monotonic);
     pthread_condattr_setclock(&monotonic, CLOCK_MONOTONIC);

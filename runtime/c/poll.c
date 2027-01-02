@@ -22,9 +22,11 @@
 #include "runtime.h"
 #include <errno.h>
 #include <poll.h>
+#ifdef __linux__
 #include <sys/epoll.h>
-#include <sys/eventfd.h>
+#endif
 #include <unistd.h>
+#include "compat.h"
 
 /* All threads waiting for one descriptor form a list, linked by index. */
 static struct waiter { word thread; int next; short events; } *waiters;
@@ -36,7 +38,7 @@ static struct file {                                    /* files[fd] */
 } *files;
 static int file_count;
 static int waiting;                                     /* number of threads */
-static int epoll = -1, alarm_fd, tick_fd;               /* alarm_fd: ready if poll_files shall return; tick_fd: if tick_wait shall */
+static int epoll = -1, alarm_end[2], tick_end[2];       /* alarm: readable if poll_files shall return; tick: if tick_wait shall. See event_pair */
 
 #ifdef REPLAY                                           /* the processor itself asks: ask_files */
 # define EPOLL 0
@@ -163,10 +165,9 @@ int stop_waiting(int fd, word thread)
 void start_polling(void)
 {
     epoll = epoll_create1(EPOLL_CLOEXEC);
-    alarm_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
-    tick_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
-    struct epoll_event e = { .events = EPOLLIN, .data.fd = alarm_fd };
-    if (epoll < 0 || alarm_fd < 0 || tick_fd < 0 || epoll_ctl(epoll, EPOLL_CTL_ADD, alarm_fd, &e)) fatal("cannot wait for files");
+    int events = event_pair(alarm_end) | event_pair(tick_end);
+    struct epoll_event e = { .events = EPOLLIN, .data.fd = alarm_end[0] };
+    if (epoll < 0 || events || epoll_ctl(epoll, EPOLL_CTL_ADD, alarm_end[0], &e)) fatal("cannot wait for files");
 }
 
 #if defined(__GLIBC__)
@@ -203,7 +204,7 @@ void poll_wake(int n)
     lock_scheduler();
     for (int i = 0; i < n; i++) {
         int fd = ready[i].data.fd;
-        if (fd == alarm_fd) continue;
+        if (fd == alarm_end[0]) continue;
         wake_waiters(fd, ready[i].events);
         if (files[fd].first >= 0) watch(fd);
     }
@@ -221,7 +222,7 @@ void poll_now(void)
 void poll_alarm(int on)
 {
     uint64_t n = 1;
-    ssize_t r = on ? write(alarm_fd, &n, sizeof n) : read(alarm_fd, &n, sizeof n);
+    ssize_t r = on ? write(alarm_end[1], &n, sizeof n) : read(alarm_end[0], &n, sizeof n);
     (void)r;
 }
 
@@ -229,17 +230,17 @@ void poll_alarm(int on)
 ** remain so: poll_now of a processor will find them. */
 int tick_wait(word until, int files)
 {
-    struct pollfd p[2] = { { .fd = tick_fd, .events = POLLIN }, { .fd = epoll, .events = POLLIN } };
+    struct pollfd p[2] = { { .fd = tick_end[0], .events = POLLIN }, { .fd = epoll, .events = POLLIN } };
     word now = clock_ns(), left = until > now ? until - now : 0;
     uint64_t n;
     int ready = ppoll(p, files ? 2 : 1, &(struct timespec){ left / 1000000000, left % 1000000000 }, NULL);
-    if (ready > 0 && p[0].revents) (void)!read(tick_fd, &n, sizeof n);
+    if (ready > 0 && p[0].revents) (void)!read(tick_end[0], &n, sizeof n);
     return ready > 0 && files && p[1].revents;
 }
 void wake_ticker(void)
 {
     uint64_t n = 1;
-    (void)!write(tick_fd, &n, sizeof n);
+    (void)!write(tick_end[1], &n, sizeof n);
 }
 
 /*

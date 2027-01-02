@@ -254,7 +254,7 @@
 ;; waiting: the modules that wait for this one.
 (define (compiled? path waiting . options)
   (let ((arguments (append options (if always-safe? '("--safe") '()) (list "--library" library-directory "--module" path) waiting)))
-    (= 0 (%run-command (string-append* (cons "/proc/$PPID/exe" (map (lambda (a) (string-append " " (quoted a))) arguments)))))))
+    (= 0 (%run-command (string-append* (cons "${TOWER_SELF:-/proc/$PPID/exe}" (map (lambda (a) (string-append " " (quoted a))) arguments)))))))
 
 (define (current-unit path)              ; or #f
   (let* ((file (module-file path ".interface")) (text (unchanged-since path ".interface" ".o")))
@@ -309,7 +309,7 @@
                (if (or (null? now)
                        (= 0 (%run-command
                              (string-append
-                              "exe=/proc/$PPID/exe all=${JOBS:-$(nproc)}; each=$((all / " (number->string (length now)) ")); [ $each -gt 0 ] || each=1; "
+                              "exe=${TOWER_SELF:-/proc/$PPID/exe} all=${JOBS:-$(nproc)}; each=$((all / " (number->string (length now)) ")); [ $each -gt 0 ] || each=1; "
                               "printf '%s\\0' " (string-append* (map (lambda (p) (string-append (quoted p) " " (quoted (log directory p)) " ")) now))
                               "| JOBS=$each xargs -0 -P \"$all\" -n 2 sh -c '\"$0\" " (if always-safe? "--safe " "")
                               "--library \"$1\" --module \"$2\" >\"$3\" 2>&1 || { rm \"$3\"; exit 1; }' \"$exe\" " (quoted library-directory) " 2>/dev/null"))))
