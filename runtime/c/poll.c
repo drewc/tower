@@ -173,8 +173,14 @@ static _Thread_local struct epoll_event ready[64];      /* what the system has t
 
 static int poll_for(const struct timespec *time)
 {
+#if defined(__GLIBC__) && __GLIBC_PREREQ(2, 35)
     int n = epoll_pwait2(epoll, ready, 64, time, NULL);
-    if (n < 0 && errno != EINTR) fatal("epoll_pwait2 failed");
+    if (n < 0 && errno == ENOSYS)                       /* a kernel before 5.11 */
+#else
+    int n;                                              /* an older C library, or another: to the millisecond, rounded up */
+#endif
+    n = epoll_wait(epoll, ready, 64, !time ? -1 : time->tv_sec >= 1000000 ? 1000000000 : (int)(time->tv_sec * 1000 + (time->tv_nsec + 999999) / 1000000));
+    if (n < 0 && errno != EINTR) fatal("epoll_wait failed");
     return n < 0 ? 0 : n;
 }
 

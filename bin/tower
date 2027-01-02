@@ -600,7 +600,7 @@ esac
 # The C code says which collector it is for
 sed '/^#include "vm.h"$/q' "$c" | grep -q '^#define GENERATIONAL 1$' && generational=-generational CFLAGS="$CFLAGS -DGENERATIONAL=1" || generational=
 
-link="$relocations $define $link $LDFLAGS $(sed -n '2s/^.*LINK=\(.*\) \*\/$/\1/p' "$c") -lpthread -lm"
+link="$relocations $define $link $LDFLAGS $(sed -n '2s/^.*LINK=\(.*\) \*\/$/\1/p' "$c") -lpthread -lm -ldl"
 # Options of GCC that another compiler may not have: each only if this one knows it
 known() { if ${CC:-gcc} -Werror "$1" -E -x c /dev/null >/dev/null 2>&1; then echo "$1"; fi; }
 # C23, or its name before the compilers agreed on one (clang before 18, gcc before 14: -std=gnu2x)
@@ -613,6 +613,7 @@ then trampoline=-DTOWER_TRAMPOLINE; fi
 # -fseparate-named-sections (clang): the linker drops the tables of the library one by one, as gcc has it by the names in vm.h
 flags="$cstd $trampoline $(known -ftrack-macro-expansion=0) $(known -fseparate-named-sections) -fno-math-errno $optimize $CFLAGS -w ${steps:+-DEXPLORE}"
 case $output in *.a) flags="$flags -ffunction-sections -fdata-sections" ;; esac      # see collect
+[ ! -f "$root/build/no-unique" ] || flags="$flags -DNO_UNIQUE_SECTIONS"
 case $flags in *-fsanitize*) frames= ;; *) frames=-DFRAMES_FOR_GDB ;; esac       # for what we generate: see vm.h. -g has sanitizers, too
 cc() { ${CC:-gcc} $flags -I"$root/runtime/c" "$@"; }
 

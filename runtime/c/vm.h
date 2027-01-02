@@ -1347,7 +1347,7 @@ struct code_row {                        /* the same, as it is written with STAT
 ** from __start_NAME to __stop_NAME. With `unique', arrays in one C file can be kept or dropped one by one. (There is
 ** no other way to say this to GCC than in the name of the section; the rest of its line becomes a comment.)
 */
-#if defined(DIVIDED) && !defined(__clang__)
+#if defined(DIVIDED) && !defined(__clang__) && !defined(NO_UNIQUE_SECTIONS)    /* binutils before 2.35 has no `unique' */
 # define IN_TABLE(name, n)  __attribute__((aligned(8), section(name ",\"aw\",%progbits,unique," #n "\n#")))
 #else
 # define IN_TABLE(name, n)  __attribute__((aligned(8), section(name)))

@@ -960,7 +960,7 @@ static void look_at(struct processor *P, unsigned now, int waits)
     struct queue *woken = &queues[P->id][WOKEN], *fresh = &queues[P->id][FRESH];
     size_t head = __atomic_load_n(&woken->head, __ATOMIC_RELAXED);
     int some_woken = occupied(woken), some_ready = __atomic_load_n(&P->ready, __ATOMIC_RELAXED) != NULL;
-    [[maybe_unused]] int stuck = some_woken && head == seen[P->id];
+    __attribute__((unused)) int stuck = some_woken && head == seen[P->id];
     seen[P->id] = head;
     if (OWN_BEAT()) {                                   /* once in a time slice, whether or not others wait */
         if (now - __atomic_load_n(&beat_at, __ATOMIC_RELAXED) >= SLICE) take_away(P);
@@ -988,7 +988,7 @@ static void look_at(struct processor *P, unsigned now, int waits)
 ** at their next test for space. While no idle processor watches files and sleepers, it does, but leaves the rest to the
 ** processors: it tells one of them, who finds the thread and runs it.
 */
-[[maybe_unused]] static void *ticker(void *unused)
+__attribute__((unused)) static void *ticker(void *unused)
 {
     word next_tick = clock_ns() + TICK, told = 0;       /* until when we do not look for sleepers and files again */
     for (;;) {
@@ -1019,7 +1019,7 @@ static void look_at(struct processor *P, unsigned now, int waits)
             pthread_cond_signal(&work);
             pthread_mutex_unlock(&idle_lock);
         }
-        [[maybe_unused]] int some = __atomic_load_n(&shared_count, __ATOMIC_RELAXED) > 0 || __atomic_load_n(&heap_count, __ATOMIC_RELAXED) > 0;
+        __attribute__((unused)) int some = __atomic_load_n(&shared_count, __ATOMIC_RELAXED) > 0 || __atomic_load_n(&heap_count, __ATOMIC_RELAXED) > 0;
         for (int i = 0; i < __atomic_load_n(&processor_count, __ATOMIC_ACQUIRE); i++) {
             look_at(processors[i], now, watch);
             some |= occupied(&queues[i][WOKEN]) || occupied(&queues[i][FRESH]);
