@@ -1419,7 +1419,11 @@ _Static_assert(sizeof(struct code_info) == 3 * sizeof(word) && sizeof(struct bin
 ** no other effect. If there is no such thing, nothing happens: `tower run' has the whole library, which a module
 ** cannot see. */
 #ifdef DIVIDED
-# define KEEP(name)        REFER_TO(#name)
+# ifdef __clang__    /* clang 14 drops the name of a .reloc, and keeps nothing, if the file does not mention it otherwise */
+#  define KEEP(name)       __asm__(".globl " #name); REFER_TO(#name)
+# else
+#  define KEEP(name)       REFER_TO(#name)
+# endif
 #else
 # define KEEP(name)        __asm__(".weak " #name); REFER_TO(#name)
 # define PIECE_SECTION(n)  ".text"
@@ -1430,9 +1434,14 @@ _Static_assert(sizeof(struct code_info) == 3 * sizeof(word) && sizeof(struct bin
 #define LABEL(name)                                                       \
     __asm__(".pushsection " PIECE_SECTION(PIECE) ",1,\"ax\",%progbits\n.globl " #name "\n" #name ": .byte 0\n.popsection")
 /* For code that finds variables by names that it computes: KEEP(everything). */
+#ifdef __clang__
+# define EVERYTHING_GLOBL  ".globl \\name\n"
+#else
+# define EVERYTHING_GLOBL  ""
+#endif
 #define EVERYTHING(...)                                                   \
     __asm__(".pushsection .rodata.everything,\"a\",%progbits\n.globl everything\neverything: .byte 0\n" \
-            ".irp name, " #__VA_ARGS__ "\n.reloc everything, BFD_RELOC_NONE, \\name\n.endr\n.popsection")
+            ".irp name, " #__VA_ARGS__ "\n" EVERYTHING_GLOBL ".reloc everything, BFD_RELOC_NONE, \\name\n.endr\n.popsection")
 
 /* The code has names for the places in the static data that it uses: k_f_1 for the first constant of f, s_x for
 ** a symbol. They are external, and the part with the data says where they are, with PLACE_IS: so the other parts do
