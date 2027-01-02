@@ -119,8 +119,35 @@
         (syntax-case x ()
           ((_ name) (gambit-sharp? (syntax->datum #'name)) #'(begin))
           ((_ file ...) #'(r7:include file ...)))))
-    (define-syntax |##namespace| (syntax-rules () ((_ . any) (begin))))
-    (define-syntax namespace (syntax-rules () ((_ . any) (begin))))
+;; Gambit's namespace, as far as programs need it here: a name that it lists can also be called with the prefix before it, as
+    ;; std/ffi does. The definitions keep their short names, so two modules can't each have their own: docs/R7RS.md. An empty prefix, "##",
+    ;; a prefix without names and the renaming form (new old) change nothing.
+    (define-for-syntax full-name-alias
+      (r7:lambda (short)
+        (make-variable-transformer
+         (r7:lambda (x)
+           (syntax-case x (set!)
+             ((set! _ value) #`(set! #,short value))
+             ((_ . arguments) #`(#,short . arguments))
+             (_ short))))))
+    (define-for-syntax full-name-aliases
+      (r7:lambda (clause)
+        (syntax-case clause ()
+          ((prefix name ...)
+           (let ((p (syntax->datum #'prefix)))
+             (if (and (string? p) (> (string-length p) 0) (not (string=? p "##")))   ; ##: Gambit's own primitives
+                 (map (r7:lambda (name)
+                        (with-syntax ((name name)
+                                      (full (datum->syntax name (string->symbol (string-append p (symbol->string (syntax->datum name)))))))
+                          #'(define-syntax full (full-name-alias #'name))))
+                      (let loop ((l (syntax->list #'(name ...))))
+                        (cond ((null? l) '()) ((identifier? (car l)) (cons (car l) (loop (cdr l)))) (else (loop (cdr l))))))
+                 '()))))))
+    (define-syntax |##namespace|
+      (r7:lambda (x)
+        (syntax-case x ()
+          ((_ clause ...) #`(begin #,@(apply append (map full-name-aliases (syntax->list #'(clause ...)))))))))
+    (define-syntax namespace (syntax-rules () ((_ clause ...) (|##namespace| clause ...))))
     )
   (include "_gambit-syntax#.scm")
   ;; JavaScript written as text. A text that we know becomes a call of our own procedure; any other goes to JavaScript.

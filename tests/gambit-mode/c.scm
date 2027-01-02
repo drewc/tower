@@ -72,3 +72,9 @@
 (show 13 (float-ref floats 2))
 (show 14 (begin (float-set! floats 0 2.5) (f64vector-ref floats 0)))
 (show 15 (list (double-all! floats 3) floats))
+;; std/ffi names its helpers under a namespace, and other modules call them by the full names.
+(namespace ("ns#" nsv nsf nsc))
+(define nsv 2)
+(define (nsf) (set! nsv (+ nsv 1)) nsv)
+(define nsc (c-lambda (int) int "___return(___arg1+1);"))
+(show 20 (list (nsf) ns#nsv (ns#nsc nsv)))

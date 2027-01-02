@@ -69,6 +69,8 @@ make_wasm() {                           # name: this Gerbil in WebAssembly, and 
 
 std() {                                 # gerbil, output. A process for 50 modules: for all of them, the 4 GB of WebAssembly are not enough
     rm -rf "$2"; mkdir -p "$2/lib"
+    # for JavaScript, Gerbil's own modules are in its lib too: a process may use those for C and for JavaScript (expander/module.ss)
+    [ "$TARGET" != js ] || cp -r "$tmp/output1/lib/gerbil" "$2/lib" || fail "no modules of Gerbil in $tmp/output1"
     (cd "$tmp/src/std" && export GERBIL_BUILD_PREFIX="$2" GERBIL_LOADPATH="$2/lib:$tmp/output1/lib:$tmp/src" &&
         "$1" tower-std.ss > "$tmp/modules" && python3 -I "$here/order.py" . < "$tmp/modules" > "$tmp/order" && [ -s "$tmp/order" ] &&
         xargs -n 50 sh -c 'MODULES="$*" exec "$0" tower-std.ss' "$1" < "$tmp/order") > "$tmp/log" 2>&1 || fail "$1, the library" "$tmp/log"

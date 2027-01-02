@@ -12,6 +12,32 @@ it supports, and Tower is the back end for what Tower supports and Gernel does n
 | `main` | upstream's `main`, unchanged |
 | `gerbil-patches` | our staging for Tower's release: upstream and all that Gerbil needs; this is what Gerbil pins |
 
+## Upstream pull requests
+
+Our fork comes first: `gerbil-patches` has what every open pull request to
+[belmarca/tower](https://github.com/belmarca/tower/pulls) proposes, so nothing of ours waits for upstream. It has all of upstream's
+`main` (`5e064c3d`), too. It lives at [mighty-gerbils/tower](https://git.cons.io/mighty-gerbils/tower), which GitHub's
+`drewc/tower` mirrors for builds and pull requests.
+
+| PR | What | State | Next |
+|---|---|---|---|
+| [#1](https://github.com/belmarca/tower/pull/1) | Tower as Gerbil's bootstrap: all of `gerbil-patches` | draft, follows our branch | upstream asked (2026-12-29) to split it: the parts below |
+| [#5](https://github.com/belmarca/tower/pull/5) | JavaScript as a host: `(js "...")` | open, conflicts with `main` | upstream's review |
+| [#7](https://github.com/belmarca/tower/pull/7) | a JavaScript back end, a prototype | draft, conflicts | upstream cleans up its retargetable back ends first (2026-12-31) |
+| [#10](https://github.com/belmarca/tower/pull/10) | the next collection waits for 4 times the static data | open, conflicts | upstream is considering another fix, in the collector (2026-12-31) |
+| [#11](https://github.com/belmarca/tower/pull/11) | clang 18, ARM64 Linux | draft, conflicts | |
+| [#12](https://github.com/belmarca/tower/pull/12) | what `std/ffi` needs of the C interface | draft, conflicts, behind our branch | upstream's `main` has no C interface: ours is the one to bring there |
+| [#13](https://github.com/belmarca/tower/pull/13) | native modules | draft, conflicts | |
+| [#14](https://github.com/belmarca/tower/pull/14) | smaller WebAssembly programs for web apps | draft, conflicts | |
+| [#15](https://github.com/belmarca/tower/pull/15) | compilers without `musttail` | draft, merges cleanly | |
+| [#16](https://github.com/belmarca/tower/pull/16) | Gambit mode in WebAssembly: files, `system-version`, the reader | draft, conflicts | |
+| [#17](https://github.com/belmarca/tower/pull/17) | tables and thread groups made at their first use | draft, conflicts | |
+| [#18](https://github.com/belmarca/tower/pull/18) | the small flonum printer | open, merges cleanly | upstream's review |
+
+Merged upstream: [#2](https://github.com/belmarca/tower/pull/2), [#3](https://github.com/belmarca/tower/pull/3),
+[#4](https://github.com/belmarca/tower/pull/4), [#6](https://github.com/belmarca/tower/pull/6),
+[#8](https://github.com/belmarca/tower/pull/8) and [#9](https://github.com/belmarca/tower/pull/9). The states are those of 2027-01-01.
+
 ## Changes
 
 | Change | Where | Upstream |
@@ -54,9 +80,12 @@ it supports, and Tower is the back end for what Tower supports and Gernel does n
 | A continuation made inside a JavaScript callback can be called inside it; one made outside is refused; `guard`, `dynamic-wind` and `exit` inside a callback | `src/wasm-runtime.scm`, `lib/js.scm`, `runtime/wasm/tower.js`, `docs/HOST-JS.md` | [#5](https://github.com/belmarca/tower/pull/5), open |
 | Many texts of one shape are one `define-host` (`define-host-constant`, `js-function`): they cost nothing in the program | `src/host-js.scm`, `docs/HOST-JS.md` | [#5](https://github.com/belmarca/tower/pull/5), open |
 | An uncaught record or `(gambit)` structure is printed with the name of its type | `lib/gambit/`, `lib/errors.scm` | [#1](https://github.com/belmarca/tower/pull/1), draft |
+| Gambit mode in JavaScript: TCP ports (node's `net`, which Bun and Deno have too), the ports of child processes, process ids | `lib/gambit/gambit-js.scm`, `lib/gambit/gambit-more.scm`, `runtime/wasm/tower.js` | [#1](https://github.com/belmarca/tower/pull/1), draft |
+| C interface: `long long`, headers with include guards declared by several modules, Tower's own `_gambit#.scm` (ported from Gambit's, which keeps its notice) | `lib/gambit/gambit-c.scm`, `lib/gambit/_gambit#.scm`, `lib/gambit/_gambit-syntax#.scm` | [#1](https://github.com/belmarca/tower/pull/1), draft |
+| Gambit mode: `namespace` as far as `std/ffi` needs it: a listed name can also be called with its prefix | `lib/gambit/gambit-syntax.sld`, `docs/R7RS.md` | [#1](https://github.com/belmarca/tower/pull/1), draft |
 | A small flonum printer in the core (`lib/decimals.scm`): Schubfach with a constant powers-of-ten table; printing fixnums and flonums in `--whole` R7RS programs without eval no longer keeps the exact/bignum tower | `lib/decimals.scm`, `lib/layout.scm`, `lib/numbers.scm`, `lib/output.scm`, `lib/r7rs/`, `tools/wide-powers.py`, `src/compile.scm` | [#18](https://github.com/belmarca/tower/pull/18), open |
 
-The states are those of 2026-12-31. #1 shows the Gambit mode and what goes with it in one diff; what is left of it when the others are merged will be split, too.
+#1 shows the Gambit mode and what goes with it in one diff; what is left of it when the others are merged will be split, too.
 
 When you add a change, commit it with its tests, and add it to this table. When upstream merges one, write that here: the next
 merge of upstream may conflict with our version, and then upstream's is the one to keep.

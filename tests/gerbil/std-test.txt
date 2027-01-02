@@ -6,6 +6,7 @@ both skip db/postgresql.*  wants a server
 both skip text/markup/djot-test  Gerbil itself does not run it
 both fail debug/heap-test  the heap of Gambit's C runtime
 both fail ensemble/svc/sys/repl-test  Gambit's REPL
+C fail os/pipe-test  makes a port fail by setting a global of Gambit's, which Tower does not call through
 both skip C/(import-test|build-test)  C-target-only: header import and C build
 
 # In JavaScript, as in Gerbil's own src/gerbil/js/test/std.mjs, which runs them on Gambit's back end: what is left out, and what fails there, too.
