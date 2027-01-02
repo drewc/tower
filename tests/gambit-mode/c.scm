@@ -78,3 +78,5 @@
 (define (nsf) (set! nsv (+ nsv 1)) nsv)
 (define nsc (c-lambda (int) int "___return(___arg1+1);"))
 (show 20 (list (nsf) ns#nsv (ns#nsc nsv)))
+;; std/ffi hashes with the unchecked wrapping operations.
+(show 21 (list (##fxwrap+ 1 2) (##fxwrap* 3 4) (##fxwrap- 10 3) (##fxwrapquotient 9 2) (##fxwraparithmetic-shift 1 4)))
